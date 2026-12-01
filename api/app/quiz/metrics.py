@@ -19,7 +19,7 @@ TOP_REASONS = 5
 
 def document_metrics(db: Session, document_id: uuid.UUID) -> dict:
     quiz_rows = db.execute(
-        select(Quiz.id, Quiz.user_id).where(Quiz.document_id == document_id, Quiz.status != "failed")
+        select(Quiz.id, Quiz.user_id, Quiz.mode).where(Quiz.document_id == document_id, Quiz.status != "failed")
     ).all()
     quiz_ids = [q.id for q in quiz_rows]
 
@@ -44,10 +44,14 @@ def document_metrics(db: Session, document_id: uuid.UUID) -> dict:
         )
     ).all() if quiz_ids else []
 
-    # Share of target facts that were the target in more than one quiz of the same user.
+    # Share of target facts that were the target in more than one practice quiz of the same user
+    # (review quizzes repeat due facts by design, SPEC 9.6).
     user_of = {q.id: q.user_id for q in quiz_rows}
+    practice = {q.id for q in quiz_rows if q.mode == "practice"}
     quizzes_per_target: dict[tuple, set] = {}
     for q in questions:
+        if q.quiz_id not in practice:
+            continue
         quizzes_per_target.setdefault((user_of[q.quiz_id], q.target_fact_idx), set()).add(q.quiz_id)
     repeated = sum(1 for qs in quizzes_per_target.values() if len(qs) > 1)
 

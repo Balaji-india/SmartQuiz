@@ -90,7 +90,7 @@ MetricsOut = {"document_id":"uuid","candidates":28,"accepted":20,
   // candidates = distinct generation_log.candidate_id.
   // gate0_fact rows belong to ingestion (candidate_id null): exclude them from rejected_by_gate and top_reasons, which describe questions.
   // same_family_gate_calls counts them, because they are checker calls.
-  // repeat_rate_between_quizzes = share of target facts that were the target in more than one of this user's quizzes for the document.
+  // repeat_rate_between_quizzes = share of target facts that were the target in more than one of this user's practice quizzes for the document (review quizzes repeat due facts by design, SPEC 9.6; R11).
 
 VerifyQuestionOut = {"question_id":"uuid","stem":"…","document_id":"uuid","doc_id_onchain":"0x…",
   "onchain_root":"0x…|null","db_root":"0x…","chain_status":"confirmed","facts":[{"idx":214,"text":"…","page":37,"text_hash":"0x…",

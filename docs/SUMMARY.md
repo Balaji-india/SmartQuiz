@@ -1,86 +1,93 @@
-# SmartQuiz — Summary of work to date (Review 1)
+# SmartQuiz — Summary of work (final, Review 2)
 
-As of 2026-11-04. A short overview of everything built so far. Detail lives in `docs/STATUS.md` (log),
-`docs/SPEC.md` (shapes) and `docs/PLAN.md` (scope). This file summarises them and adds no new decisions.
+As of 2026-11-27. A short overview of everything built. Detail lives in `docs/STATUS.md` (log), `docs/SPEC.md`
+(shapes) and `docs/PLAN.md` (scope). This file summarises them and adds no new decisions.
 
 ## The idea in one line
-SmartQuiz turns an uploaded PDF or text file into a closed-book textbook of numbered facts, then generates cited quizzes
-from it. **Proof of Grounding:** anyone can verify that a question came from a specific fact of a specific document,
-passed verification gates, and was committed on chain before the attempt.
+SmartQuiz turns an uploaded PDF or text file into a closed-book textbook of numbered facts, then generates cited
+quizzes from it. **Proof of Grounding:** anyone can verify that a question came from a specific fact of a specific
+document, passed verification gates, and was committed on chain before the attempt. Review 2 adds learning
+(mastery, revision, spaced review, short answers) and credentials (anchored results, soulbound concept badges,
+educator co-signing and revocation), all verifiable on the public Verify page.
 
 ## Research basis (`docs/RESEARCH.md`)
-- **What exists:** source-grounded AI quizzes (NotebookLM) and AI quizzes with blockchain certificates (ICanProveIt,
-  LearningRec, Proof of Learning, ProofLearn, IEEE Access 2024 blockchain exams). None prove where a *question* came from.
-- **What we took from the papers:**
-
 | Our feature | Built from | What is new |
 | --- | --- | --- |
 | Textbook Mode (section → concept → atomic fact) | HALOGEN, RAPTOR, K12-KGraph | Each fact has an exact quote, page and offsets in the source, and a hash |
 | Independent verification gates | Hallucination-free MCQ gen (2601.14280), CaLM, MCQGen | Checker is a different model family from the generator; every gate result is logged |
+| Distractor falsity gate + misconceptions | MCQ distractor studies | Each wrong option cites the facts that make it false and names the misconception |
 | Document Dependence Score | Our own | Blind test: can the question be answered without the notes? |
 | No repeats by design | KAQG, KT4EQG, dedup studies | Coverage ledger picks unused facts first; fingerprint + cosine 0.85 as backup |
+| Bloom's ladder, BKT mastery, FSRS review | Bloom, Corbett & Anderson BKT, FSRS | Every level, mastery update and review card is tied to a cited fact |
 | Closed-book chat that abstains | Corrective RAG | Calibrated threshold, "not covered" + 2 nearest sections |
-| Proof of Grounding on chain | Gap in blockchain-exam work | Merkle root of facts on chain, quiz hash committed before the attempt, public Verify page |
+| Proof of Grounding + credentials on chain | Gap in blockchain-exam work | Fact root, quiz hash before the attempt, Merkle-anchored results, ERC-5192 badges, EIP-712 co-sign and revocation |
 
-## What is built (command by command)
+## What is built
 | Step | What it delivered |
 | --- | --- |
-| P00 bootstrap | Monorepo (FastAPI api, Next.js web, Hardhat contracts, Postgres 16 + pgvector in Docker), `provider.py` (the only LLM caller: throttling, daily budgets, sqlite cache), `merkle.py`, `dev.ps1` |
-| P01 schema + auth | 9 SPEC tables, Alembic migrations, email + password signup/login (argon2, JWT), `/auth/me` |
-| P02 ingestion | PDF/TXT → sections from the outline → LLM fact extraction → quote location (exact or fuzzy ≥ 90, page + offsets) → `gate0_fact` faithfulness check → hashes → Merkle root |
-| Quota fix + coverage fix | Both roles on Groq free tier (generator `openai/gpt-oss-120b`, checker `qwen/qwen3.8-27b`); per-role request budgets; coverage raised from ~25% to 74% by `GENERATOR_REASONING_EFFORT=low`, a follow-up call on short replies and splitting chunks on bad JSON |
-| Fedora move | `scripts/dev.sh` (Linux twin of `dev.ps1`), separate Windows and Linux command blocks, venv rebuilt with uv (Python 3.12) |
-| P03 contract | `SmartQuizRegistry.sol` (OpenZeppelin v5): `registerDocument`, `commitQuiz`, `verifyFact`; Python ↔ Solidity Merkle cross-check; deployed to Polygon Amoy |
-| P04 chain service | web3.py `ChainService` (PoA middleware, nonce lock, EIP-1559 fees, decoded custom errors); documents registered on chain after ingestion; retry endpoint |
-| P05 quiz generation | Fact selection (unused → last wrong → …, spread by section), one generator call, Gates 1 / 3 / 4 on the checker, one batched regeneration, duplicate blocking, `generation_log`, metrics endpoint |
-| P06 commit + attempts | Canonical quiz hash with salt, committed on chain before the quiz is `ready`; timed attempts, scoring, Source chips after submit, weak concepts, fact coverage updates |
-| P07 chat | Top-8 fact retrieval (pgvector), abstain below `CHAT_MIN_SIM = 0.69`, answers must cite retrieved `[F#]` facts, calibration script |
-| P08 verify API | Public `/verify/question` (409 until submitted), `/verify/fact` (tamper test), `/verify/quiz` (hash match); offline = null, never false |
-| P09 web core | Auth, documents + upload, textbook tree, timed quiz with progress and start screen, results with sources, metrics page (navy/orange deck theme) |
-| P10 web chat + verify | Chat with fact chips and abstain card; public Verify page with Question and Quiz tabs, re-check after editing, verified / not verified / chain offline badges |
-| P11 integration | End-to-end test, `seed_demo.py`, README "Run the demo", two browser rehearsals of the 6-step demo |
+| Review 1 (P00–P11) | Monorepo, auth, ingestion with `gate0_fact`, registry contract on Amoy, chain service, quiz generation with Gates 1/3/4, commit before attempt, attempts + coverage, closed-book chat, public verify API, web screens, seed + end-to-end test |
+| R00 cleanup | Code and security review fixes, `GET /attempts/{id}`, pinned packages, section headings shown to `gate0_fact`, issuer = registry owner |
+| R01 Gate 2 | Distractor falsity gate, distractor facts + misconceptions, quiz hash v2 (v1 quizzes still verify) |
+| R02 Bloom | Four-level ladder, retests climb or drop a level, Bloom label checked in Gate 1 |
+| R03 mastery | BKT per user + concept, gap report (weak, learning, untested, mastered) |
+| R04 revision | Revision notes for the weakest concepts, every sentence cited and checked by Gate 1 |
+| R05 FSRS | Review card per fact, review quiz of due facts only |
+| R06 short answers | Short-answer questions graded by the checker from the cited facts; confidence < 70 goes to an educator |
+| R07 credentials contract | `SmartQuizCredentials.sol`: result batches, soulbound badges (ERC-5192), EIP-712 co-sign and revocation; Amoy `0xe1B32EAfa2673E775bcdFB67F4816aF90DA40f4E` |
+| R08 credentials API | Roles, wallet, anchoring, badges (wallet or custodial), co-sign, revocation, `/verify/attempt`, `/verify/badge` |
+| R09–R10 web | Mastery, revision, review, short answers, misconceptions; profile + badges, educator page, Verify Result and Badge tabs |
+| R11 final | Fresh Fedora database, two rehearsals of all 12 demo steps on Amoy (13 of 13 checks each), Review 2 end-to-end test, new seed, 3 fixes |
 
-## Results on our chapter (`samples/sample.pdf`, real models, Polygon Amoy)
-| Measure | Value |
-| --- | --- |
-| Sections / facts kept | 50 / 482 |
-| Source text covered by fact quotes | 74.1% |
-| Facts rejected by `gate0_fact` | 100 (17%) |
-| Repeated target facts, quiz 1 vs quiz 2 | 0 |
-| Quiz generation time | ~48 s for 10 verified questions |
-| Chat threshold | 0.69 (in-scope 0.75–0.89, out-of-scope 0.40–0.63), 0 of 20 misplaced |
-| Tamper test | real text → true, one-word edit → false |
-| Quiz hash match (recomputed vs on chain) | true |
-| Average document dependence | 0.19–0.20 (low) |
-| Same-family checker fallback used | No |
-| Demo rehearsals | 206 s and 253 s (target < 6 min) |
-| Tests | pytest 204 passed (with a local Hardhat node), Hardhat 13 passing, web build + lint clean |
+## Results on our chapter (`samples/sample.pdf`, real Groq models, Polygon Amoy, fresh DB 2026-11-27)
+| Measure | Review 1 (2026-11-04) | Final (2026-11-27) |
+| --- | --- | --- |
+| Sections / facts kept | 50 / 482 | 50 / **548** |
+| Source text covered by fact quotes | 74.1% | **81.3%** |
+| Facts rejected by `gate0_fact` | 100 (17%) | **34 (6%)**; section headings now shown to the checker |
+| Gate rejections (chapter, 94 candidates → 55 accepted) | Gate 1 and Gate 3 only | Gate 1: 2 · **Gate 2: 7** · Gate 3: 1 · generator format errors: 18 |
+| Average document dependence (MCQs) | 0.19–0.20 (0.33 over all Review 1 quizzes on Fedora) | **0.26** over 45 MCQs, per quiz 0.20–0.43 (v1 quizzes in the dev DB 0.35, v2 0.26) |
+| Repeated target facts between practice quizzes | 0 | **0** |
+| Chat threshold | 0.69, 0 of 20 misplaced | in-scope 0.75–0.89, out-of-scope 0.40–0.69; at 0.69, 1 of 20 is misplaced (0.72 would give 0) |
+| Same-family checker fallback used | No | **No** (0 same-family gate calls) |
+| Bloom levels accepted | — | remember 30, understand 25, apply 0, analyze 0; 15 mismatches flagged by Gate 1 |
+| Short answers graded / deferred to an educator | — | 10 / 0 (the checker was confident on all, even half-right answers) |
+| Quiz generation (10 questions incl. 2 short) | ~48 s | 117–168 s (TPM throttle of the free tier); review quiz 70–158 s; 4-question quiz 27–81 s |
+| Ingestion | 30 s cached, ~3.5 min cold | ~12 min cold (first run of the new `gate0_fact` prompt), 7 s cached |
+| LLM requests per 10-question quiz | ~3 + 3 | ~1–2 generator + ~10–15 checker (gates, regeneration, grading) |
+| Rehearsals (API time, steps 1–12) | 206 s, 253 s (6 steps) | **256 s, 321 s**, 13 of 13 checks each |
+| POL spent (seed + 2 rehearsals, 19 tx) | ~0.003 per tx | **0.1153 POL**: register 0.0048, commit 0.0065, co-sign 0.0051, anchor 0.0048, mint 0.0103, revoke 0.0034 |
+| Tests | pytest 204, Hardhat 13 | **pytest 375** (with a local Hardhat node), Hardhat 46, web build + lint clean |
 
-## Review 1 cut list
-All seven items are done: textbook ingestion, coverage-based generation with gates, document root on chain + Verify
-page, quiz commit before attempt, closed-book chat, dependence score (weak result, shown honestly), metrics page.
+## Final cut list
+| # | Item | State |
+| --- | --- | --- |
+| 1 | R00 cleanup + Gate 2 distractor gate | Done |
+| 2 | Mastery + gap report | Done |
+| 3 | Result anchoring + concept badge (wallet or custodial) | Done (MetaMask address and custodial both minted on Amoy) |
+| 4 | Bloom's ladder | Done; accepted questions reach "understand" only (no retest climbed further in the demo), and the checker labels most items "remember" |
+| 5 | Revision notes | Done |
+| 6 | FSRS review mode | Done |
+| 7 | Open-ended grading with deferral | Done; live deferral not seen (0 of 10), covered by tests |
+| 8 | Educator co-signing | Done |
+| 9 | Revocation | Done (badges and documents); a revoked document still allows new quizzes |
+| 10 | ZK proof of passing | Not done (stretch; report only) |
 
 ## Key references
 | Item | Value |
 | --- | --- |
 | Registry (Amoy, chain 80002) | `0x4093F5F19Eacf69Fc8144A1d39A3f6838D4dc518` |
-| Sample fact root | `0xdc79cf855291af5c7df949392bf9b29399709267b06e760ae242c6757c045a0d` |
-| Demo document (Windows DB, used for the review) | `6045356b-3122-46d5-8192-def96b4728fb` (user `demo@example.com`, same fact root) |
-| Demo quiz 1 (Windows DB) | `904867cf-2663-4609-b869-36adb89e2e22` (ready, committed, not started) |
-| Earlier demo IDs (Fedora DB only) | document `3ce3f1e0-fb57-4d46-910f-64658822e850`, quiz `b16a8c21-b3e9-4044-8af0-18b177d48664` |
-| Issuer wallet | `0x6fa045726eF3F0d84eb100e159517930C249b665` (registry owner since 2026-11-26, [transfer tx](https://amoy.polygonscan.com/tx/0x486021e38a91785836a38e778d0a778ad232dc1f51bd88863b5b208f3e6902c9)); old issuer `0x795572DC3409686907430dedF753EfD5d0A5ed39` retired |
-| Issuer wallet balance | 1.0 POL on 2026-11-26 (~200+ transactions at 0.003–0.0045 POL each) |
+| Credentials (Amoy) | `0xe1B32EAfa2673E775bcdFB67F4816aF90DA40f4E`; educator wallet `0x6C25595bbcdE46DF391bE795fA6D558Eb7bF8B57` |
+| Issuer wallet | `0x6fa045726eF3F0d84eb100e159517930C249b665`, 0.576 POL after R11 |
+| Final database | `smartquiz_final` (Fedora). Learner `demo@example.com`, educator `educator@example.com` |
+| Chapter (final DB) | `1722ec4e-30b7-47ba-9700-b07615bf33f5`, root `0xe09b13e9f1c6c44e1b08506dff1f3eb805a2a4b6c4163cb7a68da1bcc3fcf586`, [registration](https://amoy.polygonscan.com/tx/0x57b1de93bbaa568a5f2794371f27fe89ee83c6f18e942e17f6aa28aca72478d9), [co-sign](https://amoy.polygonscan.com/tx/0x481a1786ea52933534dd24e88948e7637b928142bf276ca699ccf3ab5f7f8934) |
+| Mastery excerpt (final DB) | `f99a3133-1626-45e9-b2a5-85536f362f2d` (`samples/mastery_excerpt.txt`, 10 facts) |
+| Stage quiz 1 | re-run `seed_demo.py` before the demo; it prints the current unstarted quiz |
 
 ## Open issues
-- **Low document dependence:** the chapter is general cyber security, so the blind checker answers many questions.
-  Better distractors raised it from 0.09 to 0.20; this is the main quality lever for Review 2.
-- **Extraction gaps:** ~26% of section text has no fact (e.g. the AIIMS Delhi line); chat abstains on those correctly.
-- **`gate0_fact` too strict in places:** the checker sees no section headings.
-- **Results after refresh** rely on the tab's sessionStorage (no GET attempt endpoint).
+- **Dependence is still low** (0.26 average): the blind checker knows general cyber security. The lever now is choosing target facts with case-specific detail, not distractors (team decision, changes SPEC 4).
+- **Mastery on the full chapter takes many quizzes** (548 facts in ~450 concepts, a fact is retested only after the unused ones run out), so the badge demo uses a one-section excerpt of the chapter.
+- **No live deferral:** the Qwen checker was confident on every short answer, so the educator grading queue may be empty on stage.
+- **Generator format errors** (18 of 94 candidates, e.g. empty model answer, too many context facts) cost regeneration calls; quizzes still reach 10 accepted.
+- **Free-tier speed:** the 8,000 TPM checker limit makes a cold ingestion about 12 minutes and a quiz about 2 minutes.
 - **Single vendor:** both models run on Groq, so a Groq outage stops both roles.
-- **Not run yet:** `/code-review` and `/security-review`. Python packages are unpinned.
-
-## Next (Review 2)
-Distractor-falsity gate and misconception-based distractors, Bloom's ladder, mastery (BKT) with gap report and revision
-notes, FSRS review, open-ended grading against cited facts, batched result anchoring, ERC-5192 concept badge, revocation,
-educator co-signing; stretch: ZK proof of passing.
+- One server-held educator wallet signs for every educator; Next.js 16.4.4 shows a security advisory on build (upgrade is a team decision).

@@ -1,0 +1,11 @@
+Access control: four steps
+
+Identification → Authentication → Authorization → Accountability
+
+Identification: creating a credible identity (Aadhaar enrolment, ID card, roll number, employee ID, account number). The hardest step; without identity you cannot ensure confidentiality.
+
+Authentication: verifying that you are who you claim to be. Password = something you know; fingerprint/biometric = something you are/have. Multi-factor authentication combines them.
+
+Authorization: the level of access you get after authentication, based on role (student vs faculty login in Moodle; hostel room vs faculty room). Requires classifying information and people and mapping them.
+
+Accountability: fixing responsibility after an incident (who was on guard?). Keep logs of sign-ins and sign-outs.

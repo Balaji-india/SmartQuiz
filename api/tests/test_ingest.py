@@ -342,6 +342,15 @@ def test_first_rejection_survives_a_retry(monkeypatch):
     assert [v.faithful for v in verdicts] == [False, True]
 
 
+def test_a_missing_empty_list_means_none(monkeypatch):
+    # R11, real Qwen reply on mastery_excerpt.txt: every fact faithful, "not_faithful" left out.
+    calls = _checker_replies(monkeypatch, {"faithful": [0, 1]})
+    assert [v.faithful for v in extractor.check_faithfulness([("q0", "f0"), ("q1", "f1")])] == [True, True]
+    assert calls == [("checker", 0)]
+    _checker_replies(monkeypatch, {"not_faithful": [{"id": 0, "reason": "adds"}]}, {"not_faithful": [0]})
+    assert [v.faithful for v in extractor.check_faithfulness([("q0", "f0"), ("q1", "f1")])] == [False, False]  # id 1 unlisted: fail closed
+
+
 def test_wrong_shape_from_checker_raises_after_retry(monkeypatch):
     calls = _checker_replies(monkeypatch, {"nope": 1}, {"nope": 2})
     with pytest.raises(extractor.ExtractionError):

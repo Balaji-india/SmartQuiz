@@ -57,7 +57,7 @@ def test_engine(test_db_url):
 def client(alembic_cfg, test_engine, monkeypatch):
     command.upgrade(alembic_cfg, "head")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE users CASCADE"))
+        conn.execute(text("TRUNCATE users, result_batches CASCADE"))  # batches have no user FK
     monkeypatch.setattr(get_settings(), "jwt_secret", "test-secret-that-is-long-enough-for-hs256")
     testing_session = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)
 

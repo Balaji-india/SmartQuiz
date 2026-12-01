@@ -657,3 +657,57 @@ Every slash command appends an entry here. `/status` adds a summary block under 
   - The co-sign tx link in the documents list is built from the document's explorer URL (the list has no explorer_url for the co-sign tx); right after co-signing the API's own link is used.
   - Next.js 16.4.4 security advisory on build: upgrading Next is a separate team decision (unchanged from R09).
   - No commits made: Deepesh commits and pushes.
+
+## R11 — Final integration on Fedora (2026-11-27)
+- **Setup:** fresh database `smartquiz_final` (same Postgres container), API on port 8001 with `DATABASE_URL` and `CHAIN_OPTIONAL=false` as environment variables (`.env` untouched: it still has `CHAIN_OPTIONAL=true` and the dev DB). Real Groq models (generator `openai/gpt-oss-120b`, checker `qwen/qwen3.8-27b`), Polygon Amoy, no local-chain fallback needed. Issuer 0.691 POL at start.
+- **Fixes (smallest each):**
+  1. `gate0_fact` reply parser: Qwen leaves out an empty list (`{"faithful": [0, …, 9]}` with no `"not_faithful"`), which was "wrong shape" twice and failed the whole ingestion of the excerpt. A missing list now means none; still fail-closed for unlisted ids (`extractor._verdicts_by_id`, new test).
+  2. `repeat_rate_between_quizzes` counted review quizzes, which repeat due facts by design (it showed 0.267 after a review quiz). Now practice quizzes only (`quiz/metrics.py`; SPEC MetricsOut comment updated).
+  3. Test isolation: `result_batches` has no user FK, so `TRUNCATE users CASCADE` left batches behind and `test_educator_results_counts_unanchored_and_pending` failed whenever a Hardhat node ran (`tests/conftest.py`).
+- **Badge demo design:** on the chapter (548 facts, ~450 concepts) a concept reaches "mastered" only when the same fact is answered right at three Bloom levels, and a correct fact is retested only after every unused fact is used (SPEC 4), so no concept can be mastered during a demo. New `samples/mastery_excerpt.txt` (the chapter's "Access control: four steps" block, verbatim, 10 facts): the seed answers three 4-question quizzes on it correctly, then step 12 claims the badge live. The seed reads the stored answer key for these answers (a learner who studied); every attempt goes through the API.
+- **Seed** (`api/scripts/seed_demo.py`, rewritten for the final demo): learner `demo@example.com` + educator `educator@example.com` (role via `make_educator.py`), chapter ingested, registered and co-signed, a warm-up attempt (every other MCQ wrong, one good and one vague short answer), quiz 1 (10 incl. 2 short) ready and NOT started, the excerpt ingested (not co-signed, so step 10 co-signs it live) with three correct rounds. Re-runs reuse everything; prints every ID, tx link and web URL. Passwords: `--password` / `SMARTQUIZ_DEMO_PASSWORD` (default `final-demo`), `--educator-password` / `SMARTQUIZ_EDUCATOR_PASSWORD` (default `final-educator`).
+- **Rehearsals** (a scratchpad script calling the same endpoints as the web pages, steps 1–12 + 3b; the browser click path is in the README):
+
+  | Step | Rehearsal 1 | Rehearsal 2 |
+  |---|---|---|
+  | 1 textbook + root on chain | PASS: doc `1722ec4e-30b7-47ba-9700-b07615bf33f5`, 548 facts, root `0xe09b13e9…f586` = on-chain, [registration](https://amoy.polygonscan.com/tx/0x57b1de93bbaa568a5f2794371f27fe89ee83c6f18e942e17f6aa28aca72478d9) | PASS (same document) |
+  | 2 quiz committed before start | PASS: `fcf99bea-8992-409a-999f-84f623e1d446`, 10 accepted / 3 rejected, [commit](https://amoy.polygonscan.com/tx/0x3b0f7bdf3432a0bd508aae4ac02f26d8eb614115d2656345af90d727ab6b3970) | PASS: `c08575ba-bd18-4bad-ad27-0990c3be3cd3`, [commit](https://amoy.polygonscan.com/tx/0x676a9b61b74084f75651b20358ecbff00be7278ab8b445656ded92d50516379e) |
+  | 3 submit: score, sources, weak concepts | PASS: 7/10, weak CCE approach, Cyber kill chain, Risk result | PASS: 7/10 |
+  | 3b quiz 2: 0 repeated targets | PASS: 134 s, repeat rate 0.0 | PASS: 118 s, 0.0 |
+  | 4 chat cited / abstain | PASS: cites F33; France abstains with 2 sections | PASS |
+  | 5 verify question, tamper | PASS: true → one-word edit false | PASS |
+  | 6 verify quiz hash | PASS: match | PASS |
+  | 7 misconceptions + Gate 2 + Bloom | PASS: e.g. "confuses product LF×LM with final risk" cites F350 | PASS |
+  | 8 gap report + revision | PASS: weak 8, learning 12; 9 sentences, all cited | PASS: 7 sentences, all cited, 5 dropped by Gate 1 |
+  | 9 review quiz | PASS: due 8, targets = exactly the 8 facts answered wrong; short answer correct (100) citing F431 | PASS: due 7, targets ⊆ wrong; short correct citing F344 |
+  | 10 grade deferred + co-sign | PASS (co-sign); **no deferred answer to grade** (queue 0); excerpt [co-sign](https://amoy.polygonscan.com/tx/0x6b7da162a345b707cd8263aa3327431b209ae57ecdf39fe6188d88fd7d1f4809); chapter question shows "co-signed by 0x6C25…8B57" | same; a half-right short answer was still graded with confidence ≥ 70 |
+  | 11 anchor + Result tab | PASS: 6 attempts, [anchor](https://amoy.polygonscan.com/tx/0xee132390dacdaafdfe16bc85e30e2eb5c39ad4d00a211dcccbf84799d7c38c08), match + verified_on_chain true | PASS: 2 attempts, [anchor](https://amoy.polygonscan.com/tx/0xa90ca67371440f21c08fd12fe69c54e8e06a1062890e3acb1091425cc5bd891d) |
+  | 12 badge → verify → revoke | PASS: badge #4 "Identification" to MetaMask `0x22FA…7181`, [mint](https://amoy.polygonscan.com/tx/0xfc6fdbd16314976da3b9d85a5a9d1219c14e140e3ef290f526c1a860a0b49248), ownerOf equal, valid → revoked | PASS: badge #5, [mint](https://amoy.polygonscan.com/tx/0x20fb26fb6d9fac810c8bbbb9fee62a2f1998fc5ef424d5689423a9a11dc5a908) |
+  | API time / LLM requests / POL | 256 s · 5 gen + 27 chk · 0.0366 | 321 s · 5 gen + 33 chk · 0.0315 |
+
+  `same_family_checker_used` false (0 same-family gate calls) in both.
+- **Final metrics** (chapter in the fresh DB after both rehearsals): 50 sections, 548 facts (4 dropped, 34 unfaithful = 6%, 2 duplicates), quotes cover **81.3%** of section text; 94 candidates → 55 accepted; rejected Gate 1: 2, **Gate 2: 7**, Gate 3: 1, generator format errors 18; duplicates 0/0; flagged general 34; **avg dependence 0.26** over 45 MCQs (per quiz 0.20–0.43; Review 1: 0.19–0.20 on stage, 0.35 over all v1 quizzes in the dev DB, 0.26 over v2); repeat rate 0.0; Bloom remember 30 / understand 25 / apply 0 / analyze 0, 15 mismatches; 10 short answers, 0 deferred. Chat calibration on the new facts: in-scope 0.749–0.893, out-of-scope 0.399–0.691, so at `CHAT_MIN_SIM=0.69` one of 20 ("derivative of x squared", 0.691) is misplaced; 0.72 gives 0 of 20 (not changed: it edits `.env` and the test fixture, team decision). Timings: cold ingestion ~12 min (first run of the R00 `gate0_fact` prompt; 11 chunks under the 8,000 TPM checker limit), 7 s cached; 10-question quiz 117–168 s; review quiz 70–158 s; badge mint 4–5 s. Requests per 10-question quiz ≈ 1–2 generator + 10–15 checker.
+- **POL** (19 tx, seed + 2 rehearsals, total **0.1153**; issuer 0.691 → 0.576): register 2 × 0.0048, commit quiz 9 × 0.0065 (108,501 gas avg), co-sign 2 × 0.0051, anchor 2 × 0.0048, mint 2 × 0.0103, revoke badge 2 × 0.0034.
+- **Tests:** `tests/test_e2e.py::test_review2_demo_end_to_end` (FAKE LLM, local chain, `CHAIN_OPTIONAL=false`): Gate 2 logged on every MCQ, misconceptions with sources, short answer graded with citations + one deferred, metrics (Gate 2, Bloom, short, deferred, same family false), educator grade makes the attempt final, gap report after two attempts, revision every sentence cited, review targets ⊆ facts answered wrong and practice repeat rate still 0, co-sign on `/verify/question`, anchor + `/verify/attempt` match, three correct rounds on the excerpt → mastered → custodial badge → `/verify/badge` valid with 3 evidence attempts → revoke → revoked.
+- **How to run:** README "Run the demo (final, Linux)": `CREATE DATABASE smartquiz_final`, `export DATABASE_URL=…/smartquiz_final`, migrate, API with `CHAIN_OPTIONAL=false`, web, then `cd api && PYTHONUTF8=1 .venv/bin/python scripts/seed_demo.py` (same `DATABASE_URL`). Tests: `cd contracts && npx hardhat node` in a second terminal, then `cd api && PYTHONUTF8=1 .venv/bin/python -m pytest -q`.
+- **Test result:** pytest **375 passed** with a local Hardhat node (3 new or extended: Review 2 e2e, gate0 missing list, practice repeat rate). Contracts and web unchanged since R10 (Hardhat 46, build + lint clean then).
+- **Open issues:**
+  - Stage state after the final re-seed: quiz 1 `1a44bee8-915e-47fb-b9e8-b3115360084b` ready and NOT started ([commit](https://amoy.polygonscan.com/tx/0xcf11070e7e9a2597cd8b334fbf50c8f0eb66d601aee65970ae33a853fef00642)); excerpt concepts Identification and Authorization mastered. On stage, run the API on port 8000 against `smartquiz_final` (stop the dev API first); re-run the seed after any rehearsal.
+  - Educator grading: 0 of 10 real short answers were deferred, so the queue may be empty on stage.
+  - `CHAT_MIN_SIM` 0.69 → 0.72 recommended for the new facts (team decision).
+  - Badges for the excerpt concept "Identification" were minted twice and revoked twice in rehearsals; "Authorization" is mastered and unclaimed for the stage. A revoked badge does not block a new claim (as designed in R08).
+  - No commits made: Deepesh commits and pushes.
+
+## Final summary (Review 2 cut list)
+| # | Cut-list item | State | Evidence |
+|---|---|---|---|
+| 1 | R00 cleanup + Gate 2 distractor gate | **Done** | Gate 2 rejected 7 of 94 candidates; misconceptions with cited facts on every wrong choice (step 7) |
+| 2 | Mastery + gap report | **Done** | Gap report after two attempts (step 8) |
+| 3 | Result anchoring + concept badge | **Done** | Anchors + Result tab match (step 11); badges to MetaMask and custodial addresses (step 12, R08) |
+| 4 | Bloom's ladder | **Done** (weak result) | Retests climb to "understand"; no apply/analyze accepted in the demo; Qwen labels most items "remember" |
+| 5 | Revision notes | **Done** | Every kept sentence cited (step 8) |
+| 6 | FSRS review mode | **Done** | Review quiz targets = facts answered wrong (step 9) |
+| 7 | Open-ended grading with deferral | **Done**, deferral **partial** live | Graded with citations (step 9); deferral and educator grade pass in tests but did not occur with the real checker |
+| 8 | Educator co-signing | **Done** | "Co-signed by 0x6C25…8B57" on Verify (step 10) |
+| 9 | Revocation | **Done** | Badge revoked → Verify shows revoked (step 12); document revocation in R08 (does not block new quizzes yet) |
+| 10 | ZK proof of passing | **Not done** | Stretch; described in the report only |

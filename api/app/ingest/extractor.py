@@ -179,7 +179,10 @@ def _is_id(value) -> bool:
 def _verdicts_by_id(reply) -> dict[int, Verdict] | None:
     if not isinstance(reply, dict):
         return None
-    faithful, rejected = reply.get("faithful"), reply.get("not_faithful")
+    if "faithful" not in reply and "not_faithful" not in reply:
+        return None
+    # The checker leaves out an empty list (seen in R11: {"faithful": [0, …, 9]}); a missing list means none.
+    faithful, rejected = reply.get("faithful", []), reply.get("not_faithful", [])
     if not isinstance(faithful, list) or not isinstance(rejected, list):
         return None
     verdicts = {i: Verdict(True, FAITHFUL) for i in faithful if _is_id(i)}
