@@ -2,6 +2,7 @@
 import type {
   AnchorOut,
   AttemptResult,
+  AttemptSummaryOut,
   AuthOut,
   BadgeOut,
   ChatOut,
@@ -120,6 +121,27 @@ export const startQuiz = (id: string) => post<QuizOut>(`/quizzes/${id}/start`);
 export const submitAttempt = (id: string, answers: (number | string | null)[], time_taken_sec: number) =>
   post<AttemptResult>(`/quizzes/${id}/attempts`, { answers, time_taken_sec });
 export const getAttempt = (id: string) => apiFetch<AttemptResult>(`/attempts/${id}`);
+export const listAttempts = (limit = 50) => apiFetch<AttemptSummaryOut[]>(`/attempts?limit=${limit}`);
+
+/**
+ * The original upload (SPEC 9.12) as an object URL, for the in-app source viewer (`#page=N` for PDFs).
+ * Fetched with the bearer token, so it cannot be a plain link. 404 when the file was uploaded before
+ * originals were kept. The caller revokes the URL when done.
+ */
+export async function getSourceUrl(document_id: string): Promise<string> {
+  const token = getToken();
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}/documents/${document_id}/source`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {
+    throw new ApiError(0, "Cannot reach the SmartQuiz API. Is it running?");
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, detailText(body?.detail, response.statusText || "Request failed"), body);
+  }
+  return URL.createObjectURL(await response.blob());
+}
 
 // Learning (SPEC 9.4–9.6)
 export const getMastery = (document_id: string) => apiFetch<MasteryOut>(`/documents/${document_id}/mastery`);

@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { Page } from "@/components/shell";
-import { Loading } from "@/components/ui";
+import { ShellFallback } from "@/components/shell";
 import { VerifyView } from "./view";
 
 export default function VerifyPage() {
   return (
-    <Suspense fallback={<Page authed={false}><Loading /></Page>}>
+    <Suspense fallback={<ShellFallback />}>
       <VerifyView />
     </Suspense>
   );

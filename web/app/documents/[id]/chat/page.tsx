@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { Page } from "@/components/shell";
-import { Loading } from "@/components/ui";
+import { ShellFallback } from "@/components/shell";
 import { ChatView } from "./view";
 
 export default function ChatPage() {
   return (
-    <Suspense fallback={<Page><Loading /></Page>}>
+    <Suspense fallback={<ShellFallback />}>
       <ChatView />
     </Suspense>
   );

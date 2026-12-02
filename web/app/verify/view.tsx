@@ -2,89 +2,119 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useLoad, useToken } from "@/lib/use-load";
-import { Page } from "@/components/shell";
-import { Button, Card, ChainBadge, ErrorBox, ExplorerLink, Hash, Loading } from "@/components/ui";
+import { AppShell, PublicShell, ShellFallback } from "@/components/shell";
+import { ExplorerLink, Hash, Label, Tabs, Words } from "@/components/ui";
 import { verifyAttempt, verifyBadge, verifyFact, verifyQuestion, verifyQuiz } from "@/lib/api";
+import { cx } from "@/lib/format";
 import type { ChainStatus, VerifiedFact, VerifyAttemptOut, VerifyBadgeOut, VerifyQuestionOut, VerifyQuizOut } from "@/lib/types";
 
 // The URL param is the tab id: ?question= ?quiz= ?attempt= ?badge=
 const TABS = [
-  { id: "question", label: "Question", placeholder: "Question ID" },
-  { id: "quiz", label: "Quiz", placeholder: "Quiz ID" },
-  { id: "attempt", label: "Result", placeholder: "Attempt ID (from your results page)" },
-  { id: "badge", label: "Badge", placeholder: "Badge token ID, e.g. 3" },
+  { id: "question", label: "Question", cmd: "question", placeholder: "question id", help: "Is this question built from facts of a registered document?" },
+  { id: "quiz", label: "Paper", cmd: "paper", placeholder: "quiz id", help: "Is this paper exactly what was sealed before the attempt?" },
+  { id: "attempt", label: "Result", cmd: "result", placeholder: "attempt id", help: "Is this score exactly what an educator anchored?" },
+  { id: "badge", label: "Certificate", cmd: "certificate", placeholder: "token number, e.g. 3", help: "Is this certificate genuine, and does it still stand?" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[1-9][0-9]{0,8}$/;
 const valid = (tab: Tab, value: string) => (tab === "badge" ? TOKEN.test(value) : UUID.test(value));
 
-/** A labelled row of a verification card. */
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+// ---------------------------------------------------------------- The record's typography
+type State = "pass" | "fail" | "none";
+
+/** One line of the record: label, leader dots, value, and a PASS/FAIL verdict in the right column. */
+function Line({ k, children, state }: { k: ReactNode; children?: ReactNode; state?: State }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <dt className="w-36 text-muted">{label}</dt>
-      <dd className="flex min-w-0 flex-wrap items-center gap-2">{children}</dd>
+    <div className="grid grid-cols-[minmax(0,1fr)_3.5rem] items-baseline gap-x-4 py-1">
+      {/* Phones: label over value. From sm: label, leader dots, value on one line. */}
+      <div className="flex min-w-0 flex-wrap items-baseline sm:flex-nowrap">
+        <span className="min-w-0 text-record-dim sm:shrink-0">{k}</span>
+        <span className="mx-2 hidden min-w-6 flex-1 -translate-y-[0.3em] border-b border-dotted border-record-line sm:block" aria-hidden />
+        <span className="flex w-full min-w-0 items-baseline gap-2 text-record-ink sm:w-auto sm:shrink sm:justify-end sm:text-right">{children}</span>
+      </div>
+      <span className={cx("text-right font-medium tracking-[0.08em]", state === "pass" ? "text-record-pass" : state === "fail" ? "text-record-fail" : "text-record-dim")}>
+        {state === "pass" ? "PASS" : state === "fail" ? "FAIL" : state === "none" ? "—" : ""}
+      </span>
     </div>
   );
 }
 
-function SameChip({ same }: { same: boolean }) {
-  return (
-    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${same ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
-      {same ? "match" : "mismatch"}
-    </span>
-  );
+function Heading({ children }: { children: ReactNode }) {
+  return <p className="mb-2 mt-8 text-[11.5px] uppercase tracking-[0.18em] text-record-dim first:mt-0">── {children}</p>;
 }
 
-function ProofList({ proof }: { proof: string[] }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="text-sm">
-      <button onClick={() => setOpen((o) => !o)} className="font-semibold text-accent-strong" aria-expanded={open}>
-        {open ? "Hide" : "Show"} Merkle proof ({proof.length} hash{proof.length === 1 ? "" : "es"})
-      </button>
-      {open && (
-        <ol className="mt-2 space-y-1">
-          {proof.length === 0 && <li className="text-muted">Empty: this result is the only leaf, so the leaf is the root.</li>}
-          {proof.map((p, i) => (
-            <li key={i} className="flex items-center gap-2">
-              <span className="w-5 text-right text-xs text-muted">{i + 1}</span>
-              <Hash value={p} />
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
-
-/** true → green, false → red, null → the offline badge (never red). */
-function Verdict({ value, status, yes, no }: { value: boolean | null; status: ChainStatus; yes: string; no: string }) {
+/** The verdict, set large in the serif and stamped in its colour. Offline is never a failure. */
+function Stamp({ value, yes, no, note }: { value: boolean | null; yes: string; no: string; note?: ReactNode }) {
   if (value === null)
     return (
-      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-warn-soft px-5 py-4 text-warn">
-        <ChainBadge status={status === "confirmed" ? "offline" : status} />
-        <span className="text-sm">The chain could not be read, so this was not checked. It is not a failure.</span>
+      <div className="border-b border-record-line pb-6 animate-enter">
+        <p className="font-serif text-[34px] leading-[1.05] tracking-[-0.015em] text-[#e3b36a] sm:text-[44px]">Not checked — the chain could not be read.</p>
+        <p className="mt-2 font-sans text-[14px] text-record-dim">This is not a failure. Try again when Polygon Amoy is reachable.</p>
       </div>
     );
-  return value ? (
-    <div className="rounded-xl bg-ok px-5 py-4 font-display text-xl font-semibold text-white">✓ {yes}</div>
-  ) : (
-    <div className="rounded-xl bg-bad px-5 py-4 font-display text-xl font-semibold text-white">✗ {no}</div>
+  return (
+    <div className="border-b border-record-line pb-6 [animation:stamp-in_520ms_var(--ease-out)_both]" role="status">
+      <p className={cx("font-serif text-[34px] leading-[1.05] tracking-[-0.015em] sm:text-[48px]", value ? "text-record-pass" : "text-record-fail")}>
+        {value ? "✓ " : "✕ "}
+        {value ? yes : no}
+      </p>
+      {note && <div className="mt-2 font-sans text-[14px] text-record-dim">{note}</div>}
+    </div>
   );
 }
 
-function FactCard({ fact, documentId, chainStatus }: { fact: VerifiedFact; documentId: string; chainStatus: ChainStatus }) {
+function Proof({ proof }: { proof: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="text-record-ink underline decoration-record-line underline-offset-4 hover:decoration-record-ink">
+        {open ? "hide" : "show"} merkle proof · {proof.length} {proof.length === 1 ? "hash" : "hashes"}
+      </button>
+      <div className="disclose" data-open={open}>
+        <div>
+          <ol className="space-y-0.5 pt-2">
+            {proof.length === 0 && <li className="text-record-dim">empty: the only leaf is the root</li>}
+            {proof.map((p, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="num w-6 text-right text-record-dim">{String(i + 1).padStart(2, "0")}</span>
+                <Hash value={p} long />
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Working({ label }: { label: string }) {
+  return (
+    <p className="text-record-dim" role="status">
+      {label}
+      <span className="ml-1 inline-block animate-blink text-record-ink">▍</span>
+    </p>
+  );
+}
+
+function Fault({ message }: { message: string }) {
+  return (
+    <p className="text-record-fail" role="alert">
+      error: {message}
+    </p>
+  );
+}
+
+// ---------------------------------------------------------------- Question
+function FactCheck({ fact, documentId, chainStatus, n, of }: { fact: VerifiedFact; documentId: string; chainStatus: ChainStatus; n: number; of: number }) {
   const [text, setText] = useState(fact.text);
   const [leaf, setLeaf] = useState(fact.leaf);
   const [verified, setVerified] = useState<boolean | null>(fact.verified_on_chain);
-  const [status, setStatus] = useState<ChainStatus>(chainStatus);
+  const [, setStatus] = useState<ChainStatus>(chainStatus);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showProof, setShowProof] = useState(false);
   const edited = text !== fact.text;
 
   const recheck = async () => {
@@ -103,283 +133,259 @@ function FactCard({ fact, documentId, chainStatus }: { fact: VerifiedFact; docum
   };
 
   return (
-    <Card className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-mono text-sm font-semibold text-accent-strong">
-          Fact F{fact.idx} · page {fact.page}
-        </p>
-        {edited && <span className="rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold text-warn">Edited — press Re-check</span>}
-      </div>
-      <label className="block text-sm font-medium">
-        Fact text (edit one word to test tampering)
+    <div>
+      <Heading>
+        fact {n} of {of} · F{fact.idx} · page {fact.page}
+      </Heading>
+      <label className="block">
+        <span className="sr-only">Fact text: change one word to see tampering caught</span>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          rows={3}
-          className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-base leading-relaxed outline-none focus:border-accent"
+          rows={2}
+          className={cx(
+            "w-full resize-y border bg-transparent px-4 py-3 font-serif text-[20px] leading-snug text-record-ink outline-none transition-colors",
+            edited ? "border-[#e3b36a]" : "border-record-line focus:border-record-dim",
+          )}
         />
       </label>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={recheck} disabled={busy} variant="secondary">
-          {busy ? "Checking on chain…" : "Re-check"}
-        </Button>
-        {edited && (
-          <button onClick={() => setText(fact.text)} className="text-sm font-semibold text-accent-strong underline underline-offset-2">
-            Restore original
-          </button>
+      <div className="mt-2 flex flex-wrap items-center gap-5 font-sans text-[13px]">
+        <button onClick={recheck} disabled={busy} className="press border border-record-ink px-3 py-1.5 font-mono text-[12.5px] text-record-ink hover:bg-record-ink hover:text-record disabled:opacity-50">
+          {busy ? "checking…" : "↻ re-check on chain"}
+        </button>
+        {edited ? (
+          <>
+            <span className="text-[#e3b36a]">edited — re-check to see the result</span>
+            <button onClick={() => setText(fact.text)} className="text-record-dim underline underline-offset-4 hover:text-record-ink">
+              restore original
+            </button>
+          </>
+        ) : (
+          <span className="text-record-dim">Change one word, then re-check.</span>
         )}
       </div>
-      {error && <ErrorBox message={error} />}
-      <Verdict value={verified} status={status} yes="Verified on Polygon Amoy" no="Not verified — this text is not in the registered document" />
-      <div className="space-y-2 text-sm">
-        <Hash value={leaf} label="Leaf" />
-        <div>
-          <button onClick={() => setShowProof((s) => !s)} className="font-semibold text-accent-strong" aria-expanded={showProof}>
-            {showProof ? "Hide" : "Show"} Merkle proof ({fact.proof.length} hashes)
-          </button>
-          {showProof && (
-            <ol className="mt-2 space-y-1">
-              {fact.proof.map((p, i) => (
-                <li key={i} className="flex items-center gap-2">
-                  <span className="w-5 text-right text-xs text-muted">{i + 1}</span>
-                  <Hash value={p} />
-                </li>
-              ))}
-            </ol>
-          )}
+      {error && (
+        <div className="mt-2">
+          <Fault message={error} />
         </div>
+      )}
+      <div key={`${leaf}:${verified}`} className="mt-4 animate-fade">
+        <Line k="[1/3] text → leaf (keccak-256)">
+          <Hash value={leaf} long />
+        </Line>
+        <Line k="[2/3] leaf + proof → fact root">
+          <Proof proof={fact.proof} />
+        </Line>
+        <Line k="[3/3] registry.verifyFact()" state={verified === null ? "none" : verified ? "pass" : "fail"}>
+          <span className={verified ? "text-record-pass" : verified === false ? "text-record-fail" : "text-record-dim"}>{String(verified)}</span>
+        </Line>
       </div>
-    </Card>
+    </div>
   );
 }
 
-function QuestionResult({ id }: { id: string }) {
+function QuestionRecord({ id }: { id: string }) {
   const { data, error, status } = useLoad<VerifyQuestionOut>(() => verifyQuestion(id), id);
-
-  if (error)
-    return <ErrorBox message={status === 409 ? "Available after the quiz is submitted." : status === 404 ? "No question with that ID." : error} />;
-  if (!data) return <Loading label="Reading the proof from the chain…" />;
+  if (error) return <Fault message={status === 409 ? "available after the paper is handed in: sources stay sealed until then" : status === 404 ? "no question with that id" : error} />;
+  if (!data) return <Working label="reading the proof from the chain" />;
   const rootsMatch = data.onchain_root === null ? null : data.onchain_root === data.db_root;
+  const allVerified = data.facts.every((f) => f.verified_on_chain === true) ? true : data.facts.some((f) => f.verified_on_chain === false) ? false : null;
   return (
-    <div className="space-y-4">
+    <div>
       {data.document_revoked && (
-        <div className="rounded-xl bg-bad px-5 py-4 text-white" role="alert">
-          <p className="font-display text-xl font-semibold">✗ Document revoked by an educator</p>
-          <p className="mt-1 text-sm text-white/85">The proofs below still check, but an educator has withdrawn this material on chain.</p>
-        </div>
+        <p className="mb-6 border border-record-fail px-4 py-3 font-sans text-[14px] text-record-fail" role="alert">
+          ✕ Document revoked by an educator. The proofs below still hold, but the material has been withdrawn on chain.
+        </p>
       )}
-      <Card>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Question</p>
-          <ChainBadge status={data.chain_status} />
-        </div>
-        <h2 className="mt-2 text-xl font-semibold leading-snug">{data.stem}</h2>
-        <dl className="mt-4 space-y-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <dt className="w-28 text-muted">Root in DB</dt>
-            <dd>
-              <Hash value={data.db_root} />
-            </dd>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <dt className="w-28 text-muted">Root on chain</dt>
-            <dd>{data.onchain_root ? <Hash value={data.onchain_root} /> : <span className="text-muted">not read</span>}</dd>
-            {rootsMatch !== null && (
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${rootsMatch ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
-                {rootsMatch ? "match" : "mismatch"}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <dt className="w-28 text-muted">Co-signed by</dt>
-            <dd className="flex flex-wrap items-center gap-2">
-              {data.cosign ? (
-                <>
-                  <span className="rounded-full bg-ok-soft px-2.5 py-0.5 text-xs font-semibold text-ok">✓ educator</span>
-                  <Hash value={data.cosign.educator_address} />
-                  <span className="text-xs text-muted">{new Date(data.cosign.at * 1000).toLocaleString()}</span>
-                </>
-              ) : (
-                <span className="text-muted">{data.document_revoked === null ? "not read" : "not co-signed yet"}</span>
-              )}
-            </dd>
-          </div>
-          {data.registry_address && (
-            <div className="flex flex-wrap items-center gap-2">
-              <dt className="w-28 text-muted">Registry</dt>
-              <dd>
-                <Hash value={data.registry_address} />
-              </dd>
-            </div>
-          )}
-        </dl>
-        <div className="mt-3">
-          <ExplorerLink url={data.explorer_url}>Document registration on Polygon Amoy ↗</ExplorerLink>
-        </div>
-      </Card>
-      {data.facts.map((f) => (
-        <FactCard key={f.idx} fact={f} documentId={data.document_id} chainStatus={data.chain_status} />
+      <Stamp
+        value={allVerified}
+        yes="Grounded in the registered document."
+        no="Not grounded: a cited fact does not match."
+        note={
+          <>
+            <span className="text-record-ink">“{data.stem}”</span>
+          </>
+        }
+      />
+      <Heading>document</Heading>
+      <Line k="fact root · smartquiz">
+        <Hash value={data.db_root} long />
+      </Line>
+      <Line k="fact root · polygon" state={rootsMatch === null ? "none" : rootsMatch ? "pass" : "fail"}>
+        {data.onchain_root ? <Hash value={data.onchain_root} long /> : <span className="text-record-dim">not read</span>}
+      </Line>
+      <Line k="educator co-signature" state={data.cosign ? "pass" : "none"}>
+        {data.cosign ? (
+          <>
+            <Hash value={data.cosign.educator_address} />
+            <span className="text-record-dim">{new Date(data.cosign.at * 1000).toLocaleDateString()}</span>
+          </>
+        ) : (
+          <span className="text-record-dim">{data.document_revoked === null ? "not read" : "none yet"}</span>
+        )}
+      </Line>
+      {data.registry_address && (
+        <Line k="registry contract">
+          <Hash value={data.registry_address} long />
+        </Line>
+      )}
+      <Line k="registration">
+        <ExplorerLink url={data.explorer_url}>polygonscan</ExplorerLink>
+      </Line>
+      {data.facts.map((f, i) => (
+        <FactCheck key={f.idx} fact={f} documentId={data.document_id} chainStatus={data.chain_status} n={i + 1} of={data.facts.length} />
       ))}
     </div>
   );
 }
 
-function QuizResult({ id }: { id: string }) {
+// ---------------------------------------------------------------- Paper
+function QuizRecord({ id }: { id: string }) {
   const { data, error, status } = useLoad<VerifyQuizOut>(() => verifyQuiz(id), id);
-
-  if (error) return <ErrorBox message={status === 404 ? "No quiz with that ID." : status === 409 ? "This quiz is not ready yet." : error} />;
-  if (!data) return <Loading label="Recomputing the quiz hash…" />;
+  if (error) return <Fault message={status === 404 ? "no paper with that id" : status === 409 ? "this paper is not ready yet" : error} />;
+  if (!data) return <Working label="recomputing the paper’s fingerprint" />;
+  const same = data.onchain_hash === null ? null : data.onchain_hash === data.recomputed_hash;
   return (
-    <Card className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Quiz integrity</p>
-        <ChainBadge status={data.chain_status} />
-      </div>
-      <dl className="space-y-2 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <dt className="w-36 text-muted">Recomputed now</dt>
-          <dd>
-            <Hash value={data.recomputed_hash} />
-          </dd>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <dt className="w-36 text-muted">Committed on chain</dt>
-          <dd>{data.onchain_hash ? <Hash value={data.onchain_hash} /> : <span className="text-muted">not read</span>}</dd>
-        </div>
-      </dl>
-      <Verdict
-        value={data.match}
-        status={data.chain_status}
-        yes="Match — the quiz is exactly what was committed before the attempt"
-        no="Mismatch — the stored quiz differs from what was committed"
-      />
-      <ExplorerLink url={data.explorer_url}>Commit transaction on Polygon Amoy ↗</ExplorerLink>
-    </Card>
+    <div>
+      <Stamp value={data.match} yes="Unchanged since it was sealed." no="Changed after it was sealed." />
+      <Heading>fingerprint</Heading>
+      <Line k="[1/2] canonical json + salt → keccak-256">
+        <Hash value={data.recomputed_hash} long />
+      </Line>
+      <Line k="[2/2] committed on polygon before the attempt" state={same === null ? "none" : same ? "pass" : "fail"}>
+        {data.onchain_hash ? <Hash value={data.onchain_hash} long /> : <span className="text-record-dim">not read</span>}
+      </Line>
+      <Line k="commit transaction">
+        <ExplorerLink url={data.explorer_url}>polygonscan</ExplorerLink>
+      </Line>
+      <p className="mt-6 font-sans text-[13px] text-record-dim">The fingerprint covers every question, option, answer key, cited fact and gate result, with a secret salt.</p>
+    </div>
   );
 }
 
-function AttemptCheck({ id }: { id: string }) {
+// ---------------------------------------------------------------- Result
+function AttemptRecord({ id }: { id: string }) {
   const { data, error, status } = useLoad<VerifyAttemptOut>(() => verifyAttempt(id), id);
-
   if (error)
     return (
-      <ErrorBox
+      <Fault
         message={
-          status === 409
-            ? "This result is not anchored yet. An educator anchors results (Educator → Results → Anchor now), or claiming a badge anchors yours."
-            : status === 404
-              ? "No attempt with that ID."
-              : error
+          status === 409 ? "not anchored yet: an educator anchors results (Educator → Results), or claiming a certificate anchors yours" : status === 404 ? "no attempt with that id" : error
         }
       />
     );
-  if (!data) return <Loading label="Recomputing the attempt hash and reading the batch root…" />;
+  if (!data) return <Working label="recomputing the attempt hash and reading the batch root" />;
   const hashesSame = data.recomputed_hash === data.attempt_hash;
   return (
-    <Card className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Result</p>
-          <p className="mt-1 font-display text-3xl font-semibold">
-            {data.score} <span className="text-muted">/ {data.total}</span>
-          </p>
-        </div>
-        <ChainBadge status={data.chain_status} />
-      </div>
-      <dl className="space-y-2 text-sm">
-        <Row label="Attempt hash">
-          <Hash value={data.attempt_hash} />
-        </Row>
-        <Row label="Recomputed now">
-          <Hash value={data.recomputed_hash} />
-          <SameChip same={hashesSame} />
-        </Row>
-        <Row label="Merkle leaf">
-          <Hash value={data.leaf} />
-        </Row>
-        <Row label="Batch id">
-          <Hash value={data.batch_id} />
-        </Row>
-        <Row label="Root on chain">{data.onchain_root ? <Hash value={data.onchain_root} /> : <span className="text-muted">not read</span>}</Row>
-        <Row label="Proof checked on chain">
-          {data.verified_on_chain === null ? <span className="text-muted">not read</span> : <SameChip same={data.verified_on_chain} />}
-        </Row>
-      </dl>
-      <ProofList proof={data.proof} />
-      <Verdict
+    <div>
+      <Stamp
         value={data.match}
-        status={data.chain_status}
-        yes="Match — this score and these answers are exactly what was anchored"
-        no="Mismatch — the stored result differs from what was anchored"
+        yes={`Genuine: ${data.score} of ${data.total}, exactly as anchored.`}
+        no="Altered since it was anchored."
+        note="The hash covers the paper, answers, score, marks and a secret salt. The answers themselves are never shown here."
       />
-      <p className="text-xs text-muted">The hash covers the quiz, answers, score, grades and a secret salt; the answers themselves are never shown here.</p>
-      <ExplorerLink url={data.explorer_url}>Anchor transaction on Polygon Amoy ↗</ExplorerLink>
-    </Card>
+      <Heading>attempt</Heading>
+      <Line k="attempt hash · recorded">
+        <Hash value={data.attempt_hash} long />
+      </Line>
+      <Line k="[1/3] attempt hash · recomputed now" state={hashesSame ? "pass" : "fail"}>
+        <Hash value={data.recomputed_hash} long />
+      </Line>
+      <Line k="[2/3] leaf → batch root">
+        <Proof proof={data.proof} />
+      </Line>
+      <Line k="batch">
+        <Hash value={data.batch_id} long />
+      </Line>
+      <Line k="root · polygon">{data.onchain_root ? <Hash value={data.onchain_root} long /> : <span className="text-record-dim">not read</span>}</Line>
+      <Line k="[3/3] credentials.verifyResult()" state={data.verified_on_chain === null ? "none" : data.verified_on_chain ? "pass" : "fail"}>
+        <span className={data.verified_on_chain ? "text-record-pass" : data.verified_on_chain === false ? "text-record-fail" : "text-record-dim"}>{String(data.verified_on_chain)}</span>
+      </Line>
+      <Line k="anchor transaction">
+        <ExplorerLink url={data.explorer_url}>polygonscan</ExplorerLink>
+      </Line>
+    </div>
   );
 }
 
-function BadgeCheck({ tokenId }: { tokenId: number }) {
+// ---------------------------------------------------------------- Certificate
+function BadgeRecord({ tokenId }: { tokenId: number }) {
   const { data, error, status } = useLoad<VerifyBadgeOut>(() => verifyBadge(tokenId), tokenId);
-
-  if (error) return <ErrorBox message={status === 404 ? `No badge with token #${tokenId}.` : error} />;
-  if (!data) return <Loading label="Reading the badge from the chain…" />;
+  if (error) return <Fault message={status === 404 ? `no certificate with token ${tokenId}` : error} />;
+  if (!data) return <Working label="reading the certificate from the chain" />;
   const on = data.onchain;
   return (
-    <div className="space-y-4">
-      {data.revoked && (
-        <div className="rounded-xl bg-bad px-5 py-4 text-white" role="alert">
-          <p className="font-display text-xl font-semibold">✗ Revoked by an educator</p>
-          <p className="mt-1 text-sm text-white/85">
-            The badge stays on chain (soulbound, never burned) but is marked revoked{on ? " in the contract" : ""}. It no longer counts as a credential.
-          </p>
-        </div>
-      )}
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted">Concept badge · token #{data.token_id}</p>
-            <h2 className="mt-1 text-xl font-semibold">{data.concept}</h2>
-          </div>
-          <ChainBadge status={data.chain_status} />
-        </div>
-        <dl className="space-y-2 text-sm">
-          <Row label="Holder">
-            <Hash value={data.holder_address} />
-          </Row>
-          <Row label="Concept hash">
-            <Hash value={data.concept_hash} />
-            {on && <SameChip same={on.concept_hash === data.concept_hash} />}
-          </Row>
-          <Row label="Evidence hash">
-            <Hash value={data.evidence_hash} />
-            {on && <SameChip same={on.evidence_hash === data.evidence_hash} />}
-          </Row>
-          <Row label="Issued on chain">{on ? new Date(on.issued_at * 1000).toLocaleString() : <span className="text-muted">not read</span>}</Row>
-          <Row label="Soulbound">
-            <span>yes — transfers revert (ERC-5192)</span>
-          </Row>
-        </dl>
-        <div className="text-sm">
-          <p className="text-muted">Evidence: the anchored attempts that tested this concept</p>
-          <ul className="mt-1 space-y-1">
-            {data.evidence_attempts.map((a) => (
-              <li key={a}>
-                <Link href={`/verify?attempt=${a}`} className="font-mono text-xs font-semibold text-accent-strong underline underline-offset-2">
-                  {a}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <Verdict
-          value={data.match}
-          status={data.chain_status}
-          yes={data.revoked ? "Hashes match — but this badge is revoked" : "Valid — holder, concept and evidence match the chain"}
-          no="Mismatch — this badge does not match what is on chain"
+    <div>
+      {data.revoked ? (
+        <Stamp
+          value={false}
+          yes=""
+          no="Revoked by an educator."
+          note="The certificate stays on chain — soulbound, never burned — but is marked revoked. It no longer stands as a credential."
         />
-        <ExplorerLink url={data.explorer_url}>Mint transaction on Polygon Amoy ↗</ExplorerLink>
-      </Card>
+      ) : (
+        <Stamp value={data.match} yes="Valid: holder, concept and evidence match the chain." no="Invalid: it does not match the chain." />
+      )}
+      <p className={cx("mt-8 font-serif text-[40px] leading-[1.02] tracking-[-0.02em] text-record-ink", data.revoked && "text-record-dim line-through decoration-record-fail")}>{data.concept}</p>
+      <p className="mt-1 font-sans text-[13px] text-record-dim">Certificate of mastery · token {data.token_id} · soulbound (ERC-5192: transfers revert)</p>
+      <Heading>record</Heading>
+      <Line k="holder">
+        <Hash value={data.holder_address} long />
+      </Line>
+      <Line k="concept hash" state={on ? (on.concept_hash === data.concept_hash ? "pass" : "fail") : "none"}>
+        <Hash value={data.concept_hash} long />
+      </Line>
+      <Line k="evidence hash" state={on ? (on.evidence_hash === data.evidence_hash ? "pass" : "fail") : "none"}>
+        <Hash value={data.evidence_hash} long />
+      </Line>
+      <Line k="issued on chain">{on ? new Date(on.issued_at * 1000).toLocaleString() : <span className="text-record-dim">not read</span>}</Line>
+      <Line k="standing" state={data.revoked ? "fail" : on ? "pass" : "none"}>
+        {data.revoked ? "revoked" : "valid"}
+      </Line>
+      <Line k="mint transaction">
+        <ExplorerLink url={data.explorer_url}>polygonscan</ExplorerLink>
+      </Line>
+      <Heading>evidence · the anchored attempts that proved mastery</Heading>
+      <ul>
+        {data.evidence_attempts.map((a) => (
+          <li key={a} className="py-0.5">
+            <Link href={`/verify?attempt=${a}`} className="text-record-ink underline decoration-record-line underline-offset-4 hover:decoration-record-ink">
+              {a}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Page
+function HowItWorks() {
+  const flow = [
+    { t: "Your notes", b: "A PDF or text file. It never leaves SmartQuiz." },
+    { t: "Numbered facts", b: "Each quotation found on its page, each checked by a second model." },
+    { t: "One fact root", b: "A Merkle tree of every fact, folded into 32 bytes." },
+    { t: "Polygon", b: "Roots, paper seals, results and certificates — hashes only." },
+  ];
+  return (
+    <section className="mt-16" aria-labelledby="how">
+      <h2 id="how" className="font-serif text-[34px] leading-none tracking-[-0.02em]">
+        How a proof is made
+      </h2>
+      <ol className="mt-8 grid gap-x-10 gap-y-8 border-t border-rule-strong pt-6 sm:grid-cols-2 lg:grid-cols-4">
+        {flow.map((f, i) => (
+          <li key={f.t}>
+            <p className="num font-serif text-[64px] font-light leading-[0.8] tracking-[-0.04em] text-mark">{i + 1}</p>
+            <p className="mt-4 font-serif text-[24px] leading-tight">{f.t}</p>
+            <p className="mt-2 text-[14px] text-graphite">{f.b}</p>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-10 max-w-3xl font-serif text-[20px] leading-[1.45] text-graphite">
+        Anyone can recompute a fingerprint from what SmartQuiz shows and ask the contract whether it matches. Change a single word of a fact and the fingerprint changes, and the check fails. No account,
+        no wallet.
+      </p>
+    </section>
   );
 }
 
@@ -402,7 +408,7 @@ function VerifyForm({ initialTab, current }: { initialTab: Tab; current: string 
     e.preventDefault();
     const value = input.trim().replace(/^#/, "");
     if (!valid(tab, value)) {
-      setError(tab === "badge" ? "A badge token ID is a whole number, for example 3." : "Paste a full ID, for example 29495ccd-1f47-4031-ba3d-d86df4c89a4a.");
+      setError(tab === "badge" ? "a certificate token is a whole number, e.g. 3" : "paste a full id, e.g. 29495ccd-1f47-4031-ba3d-d86df4c89a4a");
       return;
     }
     setError(null);
@@ -417,56 +423,77 @@ function VerifyForm({ initialTab, current }: { initialTab: Tab; current: string 
   };
 
   const active = params.get(tab);
-  const placeholder = TABS.find((t) => t.id === tab)!.placeholder;
+  const meta = TABS.find((t) => t.id === tab)!;
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold">Verify</h1>
-        <p className="mt-1 text-muted">
-          Anyone can check that a question comes from its document, that a quiz or a result was not changed, and that a badge is genuine. No login needed.
+    <div>
+      <header className="pb-12">
+        <Label>Public verification · no account needed</Label>
+        <h1 className="mt-5 font-serif text-[60px] leading-[0.9] tracking-[-0.04em] [font-variation-settings:'opsz'_72] sm:text-[112px]">
+          <Words>Don’t trust it. Check it.</Words>
+        </h1>
+        <p className="mt-6 max-w-[40rem] font-serif text-[21px] leading-[1.45] text-graphite">
+          Every question, paper, result and certificate leaves a fingerprint on Polygon. Give an id; this page recomputes the fingerprint and asks the chain.
         </p>
-      </div>
-      <div className="inline-flex flex-wrap rounded-lg border border-line bg-card p-1" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => switchTab(t.id)}
-            className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === t.id ? "bg-navy text-white" : "text-muted hover:text-ink"}`}
-          >
-            {t.label}
+      </header>
+
+      <Tabs label="What to verify" active={tab} onChange={switchTab} tabs={TABS.map((t) => ({ id: t.id, label: t.label }))} />
+      <p className="mt-5 font-serif text-[19px] italic text-graphite">{meta.help}</p>
+
+      {/* The record: the one dark block in SmartQuiz, set like a certificate of analysis. */}
+      <section className="mt-6 bg-record px-5 py-6 font-mono text-[13px] leading-relaxed text-record-ink sm:px-10 sm:py-10" aria-label="Verification record">
+        <form onSubmit={submit} className="flex flex-col gap-3 border-b border-record-line pb-5 sm:flex-row sm:items-center">
+          <label className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="shrink-0 text-record-dim">$ smartquiz verify {meta.cmd}</span>
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={meta.placeholder}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={meta.placeholder}
+              className="min-w-0 flex-1 bg-transparent text-record-ink caret-record-pass outline-none placeholder:text-record-dim/70"
+            />
+          </label>
+          <button type="submit" className="press shrink-0 border border-record-ink px-4 py-2 text-record-ink hover:bg-record-ink hover:text-record">
+            run ↵
           </button>
-        ))}
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={placeholder}
-          className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-2.5 font-mono text-sm outline-none focus:border-accent"
-          aria-label={placeholder}
-        />
-        <Button type="submit">Verify</Button>
-      </form>
-      {error && <ErrorBox message={error} />}
-      {active && valid(tab, active) && (
-        <>
-          {tab === "question" && <QuestionResult key={active} id={active} />}
-          {tab === "quiz" && <QuizResult key={active} id={active} />}
-          {tab === "attempt" && <AttemptCheck key={active} id={active} />}
-          {tab === "badge" && <BadgeCheck key={active} tokenId={Number(active)} />}
-        </>
-      )}
+        </form>
+        <div className="pt-6">
+          {error && <Fault message={error} />}
+          {active && valid(tab, active) ? (
+            <div key={active}>
+              {tab === "question" && <QuestionRecord id={active} />}
+              {tab === "quiz" && <QuizRecord id={active} />}
+              {tab === "attempt" && <AttemptRecord id={active} />}
+              {tab === "badge" && <BadgeRecord tokenId={Number(active)} />}
+            </div>
+          ) : (
+            !error && <p className="text-record-dim">awaiting an id<span className="ml-1 inline-block animate-blink text-record-ink">▍</span></p>
+          )}
+        </div>
+        <p className="mt-8 border-t border-record-line pt-4 text-[11.5px] text-record-dim">network polygon amoy · chain id 80002 · checks run live on every load</p>
+      </section>
+
+      {!(active && valid(tab, active)) && <HowItWorks />}
+      <style>{`@keyframes stamp-in{from{opacity:0;transform:scale(1.04)}}`}</style>
     </div>
   );
 }
 
+const noop = () => () => {};
+
 export function VerifyView() {
-  const authed = useToken() !== null;
-  return (
-    <Page authed={authed}>
+  const token = useToken();
+  // Pick the frame once, after hydration: swapping it later would remount the check and query the chain twice.
+  const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  if (!hydrated) return <ShellFallback />;
+  return token !== null ? (
+    <AppShell>
       <Verify />
-    </Page>
+    </AppShell>
+  ) : (
+    <PublicShell>
+      <Verify />
+    </PublicShell>
   );
 }

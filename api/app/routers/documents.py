@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.auth import get_current_user
 from app.db import get_db
 from app.chain.service import ChainError, explorer_url
-from app.config import get_settings
+from app.config import API_DIR, get_settings
 from app.ingest.pipeline import ingest_document, log_chain_failure, register_document_onchain
 from app.models import Document, Fact, Section, User
 
@@ -20,6 +21,23 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 ALLOWED_SUFFIXES = {".pdf", ".txt"}
+# Original uploads, kept so a learner can open the page a fact came from (SPEC 9.12). Never sent anywhere.
+UPLOAD_DIR = API_DIR / ".uploads"
+MEDIA_TYPES = {".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8"}
+
+
+def _source_path(file_sha256: str, filename: str):
+    return UPLOAD_DIR / f"{file_sha256}{PurePosixPath(filename).suffix.lower()}"
+
+
+def _store_original(file_sha256: str, filename: str, data: bytes) -> None:
+    path = _source_path(file_sha256, filename)
+    if path.exists():
+        return
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
 
 
 class DocumentOut(BaseModel):
@@ -117,6 +135,8 @@ def upload_document(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Text files must be UTF-8") from None
 
     file_sha256 = hashlib.sha256(data).hexdigest()
+    # Stored before the duplicate check, so re-uploading an older document also makes its source available.
+    _store_original(file_sha256, filename, data)
     # The background job gets its own session on the same database as this request.
     session_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
 
@@ -159,6 +179,20 @@ def get_document(
     document_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> DocumentOut:
     return _document_out(_own_document(document_id, db, user))
+
+
+@router.get("/{document_id}/source")
+def get_source(document_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> FileResponse:
+    """The original uploaded file (PDF or UTF-8 text). 404 when it was uploaded before files were kept."""
+    document = _own_document(document_id, db, user)
+    path = _source_path(document.file_sha256, document.filename)
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Original file not stored; upload it again to view pages")
+    suffix = PurePosixPath(document.filename).suffix.lower()
+    return FileResponse(
+        path, media_type=MEDIA_TYPES.get(suffix, "application/octet-stream"),
+        headers={"Content-Disposition": "inline", "Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.get("/{document_id}/textbook", response_model=TextbookOut)

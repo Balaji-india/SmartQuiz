@@ -273,3 +273,18 @@ export type VerifyBadgeOut = {
   chain_status: ChainStatus;
   explorer_url: string | null;
 };
+
+// SPEC 9.12 (redesign): my attempts for the dashboard
+export type AttemptSummaryOut = {
+  attempt_id: string;
+  quiz_id: string;
+  document_id: string;
+  filename: string;
+  mode: QuizMode;
+  score: number;
+  total: number;
+  time_taken_sec: number;
+  grading_status: "final" | "pending_review";
+  anchored: boolean;
+  created_at: string;
+};

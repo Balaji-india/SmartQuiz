@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { Page } from "@/components/shell";
-import { Loading } from "@/components/ui";
+import { ShellFallback } from "@/components/shell";
 import { ReviewView } from "./view";
 
 export default function ReviewPage() {
   return (
-    <Suspense fallback={<Page><Loading /></Page>}>
+    <Suspense fallback={<ShellFallback />}>
       <ReviewView />
     </Suspense>
   );

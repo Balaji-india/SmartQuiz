@@ -5,8 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useLoad, useMe } from "@/lib/use-load";
 import { AuthedPage } from "@/components/shell";
-import { Button, Card, ChainBadge, ErrorBox, ExplorerLink, Hash, Loading, NavyPanel, Stat } from "@/components/ui";
-import { BadgeCard, RevokeForm } from "@/components/badges";
+import { Button, ButtonLink, ChainBadge, DoubleRule, Empty, ErrorBox, ExplorerLink, Figure, Hash, Label, Notice, PageGhost, PageHead, Status, Tabs } from "@/components/ui";
+import { RevokeForm } from "@/components/badges";
+import { FactMark } from "@/components/facts";
 import {
   anchorResults,
   cosignDocument,
@@ -18,24 +19,11 @@ import {
   revokeBadge,
   revokeDocument,
 } from "@/lib/api";
-import type {
-  AnchorOut,
-  CoSignResultOut,
-  EducatorBadgeOut,
-  EducatorDocumentOut,
-  EducatorResultsOut,
-  GradeDoneOut,
-  GradingItemOut,
-  Verdict,
-} from "@/lib/types";
+import { cx, dateTime, plural, shortDate } from "@/lib/format";
+import type { AnchorOut, CoSignResultOut, EducatorBadgeOut, EducatorDocumentOut, EducatorResultsOut, GradeDoneOut, GradingItemOut, Verdict } from "@/lib/types";
 
-const TABS = [
-  { id: "documents", label: "Documents" },
-  { id: "grading", label: "Grading queue" },
-  { id: "results", label: "Results" },
-  { id: "badges", label: "Badges" },
-] as const;
-type Tab = (typeof TABS)[number]["id"];
+type Tab = "documents" | "grading" | "results" | "badges";
+const TAB_IDS: Tab[] = ["documents", "grading", "results", "badges"];
 
 /** The explorer link of another tx, from a known explorer URL of the same network (…/tx/0x…). */
 function txUrl(knownExplorerUrl: string | null, tx: string | null): string | null {
@@ -43,8 +31,8 @@ function txUrl(knownExplorerUrl: string | null, tx: string | null): string | nul
   return /\/tx\/0x[0-9a-fA-F]+$/.test(knownExplorerUrl) ? knownExplorerUrl.replace(/0x[0-9a-fA-F]+$/, tx) : null;
 }
 
-// ---- Documents: co-sign, revoke ----
-function DocumentRow({ doc, onChange }: { doc: EducatorDocumentOut; onChange: (d: EducatorDocumentOut) => void }) {
+// ---- Volumes: co-sign, revoke ----
+function VolumeRow({ doc, onChange, n }: { doc: EducatorDocumentOut; onChange: (d: EducatorDocumentOut) => void; n: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signed, setSigned] = useState<CoSignResultOut | null>(null);
@@ -65,41 +53,39 @@ function DocumentRow({ doc, onChange }: { doc: EducatorDocumentOut; onChange: (d
   };
 
   return (
-    <li className={`rounded-xl border p-5 ${doc.revoked ? "border-bad/40 bg-bad-soft/40" : "border-line bg-card"}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-lg font-semibold">{doc.filename}</h3>
-          <p className="text-sm text-muted">
-            {doc.fact_count} facts · {doc.sections_count} sections · uploaded {new Date(doc.created_at).toLocaleDateString()}
+    <li className="grid gap-x-8 gap-y-3 border-b border-rule py-6 lg:grid-cols-[2.5rem_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+      <span className="font-serif text-[17px] italic text-ash">{n}.</span>
+      <div className="min-w-0">
+        <p className={cx("truncate font-serif text-[26px] leading-tight tracking-[-0.015em]", doc.revoked && "text-ash line-through decoration-mark")}>{doc.filename}</p>
+        <p className="num mt-1 text-[13px] text-graphite">
+          {plural(doc.fact_count, "fact")} · {plural(doc.sections_count, "section")} · added {shortDate(doc.created_at)}
+        </p>
+      </div>
+      <div className="space-y-1.5 text-[13px]">
+        {doc.fact_root ? <Hash value={doc.fact_root} label="Root" /> : <p className="text-graphite">Not registered on chain yet.</p>}
+        {doc.cosign && (
+          <p className="flex flex-wrap items-baseline gap-x-3">
+            <Hash value={doc.cosign.educator_address} label="Signed" />
+            <span className="text-ash">{dateTime(doc.cosign.at)}</span>
+            <ExplorerLink url={signed?.explorer_url ?? txUrl(doc.explorer_url, doc.cosign.cosign_tx)}>tx</ExplorerLink>
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {doc.revoked && <span className="rounded-full bg-bad px-3 py-1 text-xs font-semibold text-white">Revoked</span>}
-          {doc.cosign && !doc.revoked && <span className="rounded-full bg-ok-soft px-3 py-1 text-xs font-semibold text-ok">✓ Co-signed</span>}
+        )}
+        {signed && <Hash value={signed.signature} label="EIP-712" />}
+        <div className="flex flex-wrap gap-x-4">
+          {doc.revoked ? <Status tone="mark">revoked</Status> : doc.cosign ? <Status tone="seal">co-signed</Status> : <Status tone="amber">not co-signed</Status>}
           <ChainBadge status={doc.chain_status} />
         </div>
       </div>
-      <div className="mt-3 space-y-1.5 text-sm">
-        {doc.fact_root ? <Hash value={doc.fact_root} label="Fact root" /> : <p className="text-muted">Not registered on chain yet, so it cannot be co-signed.</p>}
-        {doc.cosign && (
-          <p className="flex flex-wrap items-center gap-2">
-            <Hash value={doc.cosign.educator_address} label="Co-signed by" />
-            <span className="text-xs text-muted">{new Date(doc.cosign.at).toLocaleString()}</span>
-            <ExplorerLink url={signed?.explorer_url ?? txUrl(doc.explorer_url, doc.cosign.cosign_tx)}>Co-sign tx ↗</ExplorerLink>
-          </p>
-        )}
-        {signed && <Hash value={signed.signature} label="EIP-712 signature" />}
-      </div>
       {!doc.revoked && (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button onClick={cosign} disabled={busy || !registered} className="min-h-9 px-3 py-1 text-xs">
-            {busy ? "Signing and sending…" : doc.cosign ? "Co-sign again" : "Co-sign fact root"}
+        <div className="flex flex-col items-start gap-3 lg:items-end">
+          <Button size="sm" variant={doc.cosign ? "line" : "ink"} onClick={cosign} busy={busy} disabled={!registered} title={registered ? undefined : "Register the fact root on chain first"}>
+            {busy ? "Signing and sending…" : doc.cosign ? "Co-sign again" : "Co-sign the fact root"}
           </Button>
-          <RevokeForm what="document" onRevoke={async (reason) => onChange(await revokeDocument(doc.id, reason))} />
+          <RevokeForm what="volume" onRevoke={async (reason) => onChange(await revokeDocument(doc.id, reason))} />
         </div>
       )}
       {error && (
-        <div className="mt-3">
+        <div className="lg:col-span-4">
           <ErrorBox message={error} />
         </div>
       )}
@@ -107,34 +93,34 @@ function DocumentRow({ doc, onChange }: { doc: EducatorDocumentOut; onChange: (d
   );
 }
 
-function DocumentsTab() {
+function Volumes() {
   const { data, error, reload, setData } = useLoad<EducatorDocumentOut[]>(listEducatorDocuments, "docs");
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!data) return <Loading label="Loading documents…" />;
-  if (data.length === 0) return <Card><p className="text-sm text-muted">No ready documents yet.</p></Card>;
+  if (!data) return <div className="ghost h-40" />;
+  if (data.length === 0) return <Empty title="No volumes yet.">Volumes appear here once a learner’s textbook is set.</Empty>;
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">
-        Co-signing puts your EIP-712 signature over the document&apos;s fact root on chain: you vouch that these facts are the course material. Revoking marks
-        the document on chain; its questions then show as revoked on Verify and no new badges are minted for it.
+    <div>
+      <p className="max-w-3xl font-serif text-[19px] leading-[1.45] text-graphite">
+        Co-signing puts your EIP-712 signature over a volume’s fact root on chain: you vouch that these facts are the course material. Revoking marks it on chain; its questions then read as revoked on
+        Verify and no new certificates are minted from it.
       </p>
-      <ul className="space-y-3">
-        {data.map((d) => (
-          <DocumentRow key={d.id} doc={d} onChange={(next) => setData(data.map((x) => (x.id === next.id ? next : x)))} />
+      <ol className="mt-6 border-t border-rule-strong">
+        {data.map((d, i) => (
+          <VolumeRow key={d.id} n={i + 1} doc={d} onChange={(next) => setData(data.map((x) => (x.id === next.id ? next : x)))} />
         ))}
-      </ul>
+      </ol>
     </div>
   );
 }
 
-// ---- Grading queue ----
-const VERDICTS: { v: Verdict; label: string; cls: string }[] = [
-  { v: "correct", label: "Correct", cls: "bg-ok text-white hover:opacity-90" },
-  { v: "partial", label: "Partial", cls: "bg-warn text-white hover:opacity-90" },
-  { v: "incorrect", label: "Incorrect", cls: "bg-bad text-white hover:opacity-90" },
+// ---- Marking: one answer, its scheme and the checker's view on one sheet ----
+const VERDICTS: { v: Verdict; label: string; variant: "ink" | "line" | "danger" }[] = [
+  { v: "correct", label: "Correct", variant: "ink" },
+  { v: "partial", label: "Partly correct", variant: "line" },
+  { v: "incorrect", label: "Incorrect", variant: "danger" },
 ];
 
-function GradingItem({ item, onDone }: { item: GradingItemOut; onDone: (out: GradeDoneOut, verdict: Verdict) => void }) {
+function MarkingSheet({ item, onDone }: { item: GradingItemOut; onDone: (out: GradeDoneOut, verdict: Verdict) => void }) {
   const [busy, setBusy] = useState<Verdict | null>(null);
   const [error, setError] = useState<string | null>(null);
   const grade = async (v: Verdict) => {
@@ -147,56 +133,64 @@ function GradingItem({ item, onDone }: { item: GradingItemOut; onDone: (out: Gra
       setBusy(null);
     }
   };
+  const conf = item.checker.confidence;
   return (
-    <li className="rounded-xl border border-line bg-card p-5">
-      <p className="text-xs font-semibold uppercase tracking-widest text-accent-strong">Short answer · deferred by the checker</p>
-      <h3 className="mt-1 text-lg font-semibold">{item.stem}</h3>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <div className="rounded-lg bg-paper p-3 text-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Learner&apos;s answer</p>
-          <p className="mt-1 whitespace-pre-wrap">{item.answer_text || <span className="text-muted">(blank)</span>}</p>
+    <li className="border-t-2 border-rule-strong py-8 animate-enter">
+      <p className="text-[12.5px] text-ash">
+        Short answer · deferred by the checker · attempt <span className="font-mono">{item.attempt_id.slice(0, 8)}</span>
+      </p>
+      <h3 className="mt-2 max-w-4xl font-serif text-[30px] leading-[1.15] tracking-[-0.015em]">{item.stem}</h3>
+      <div className="mt-8 grid gap-x-14 gap-y-10 lg:grid-cols-2">
+        <div className="space-y-8">
+          <div>
+            <Label>The learner wrote</Label>
+            <p className="mt-2 whitespace-pre-wrap font-serif text-[21px] italic leading-snug">{item.answer_text ? `“${item.answer_text}”` : <span className="text-ash">(blank)</span>}</p>
+          </div>
+          <div>
+            <Label>Model answer</Label>
+            <p className="mt-2 font-serif text-[19px] leading-snug text-graphite">{item.model_answer ?? "—"}</p>
+          </div>
         </div>
-        <div className="rounded-lg bg-ok-soft/60 p-3 text-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ok">Model answer</p>
-          <p className="mt-1">{item.model_answer ?? "—"}</p>
+        <div>
+          <Label>Marking scheme — grade only against these facts</Label>
+          <ol className="mt-3 border-t border-rule">
+            {item.facts.map((f) => (
+              <li key={f.idx} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-2 border-b border-rule py-3">
+                <span className="pt-1">
+                  <FactMark idx={f.idx} tone="ink" />
+                </span>
+                <p className="font-serif text-[18px] leading-snug">
+                  {f.text} <span className="num font-sans text-[12px] text-ash">p.&nbsp;{f.page}</span>
+                </p>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-6 border-l-2 border-amber pl-4">
+            <p className="text-[12.5px] text-ash">The checker model suggests</p>
+            <p className="mt-1 font-serif text-[22px] capitalize leading-none">{item.checker.verdict ?? "no verdict"}</p>
+            {conf !== null && (
+              <div className="mt-3 flex items-center gap-3">
+                <div className="relative h-[3px] flex-1 bg-rule">
+                  <div className="h-full origin-left bg-amber" style={{ transform: `scaleX(${conf / 100})` }} />
+                  <span className="absolute -top-1.5 h-[11px] w-px bg-ink" style={{ left: "70%" }} title="Deferral threshold: 70" />
+                </div>
+                <span className="num font-mono text-[12px] text-graphite">{conf}/100</span>
+              </div>
+            )}
+            {item.checker.reason && <p className="mt-2 text-[13.5px] text-graphite">{item.checker.reason}</p>}
+          </div>
         </div>
       </div>
-      <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Grade only against these facts</p>
-        <ul className="mt-2 space-y-2">
-          {item.facts.map((f) => (
-            <li key={f.idx} className="rounded-lg border-l-4 border-accent bg-paper px-3 py-2 text-sm">
-              <span className="font-mono text-xs font-semibold text-accent-strong">
-                F{f.idx} · p. {f.page}
-              </span>
-              <p className="mt-0.5">{f.text}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="mt-4 rounded-lg border border-line p-3 text-sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Checker model</p>
-        <p className="mt-1">
-          <span className="font-semibold capitalize">{item.checker.verdict ?? "no verdict"}</span>
-          {item.checker.confidence !== null && <span className="text-muted"> · confidence {item.checker.confidence} (below 70, so it came to you)</span>}
-        </p>
-        {item.checker.reason && <p className="mt-1 text-muted">{item.checker.reason}</p>}
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">Your grade:</span>
-        {VERDICTS.map(({ v, label, cls }) => (
-          <button
-            key={v}
-            onClick={() => grade(v)}
-            disabled={busy !== null}
-            className={`inline-flex min-h-10 items-center rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 ${cls}`}
-          >
-            {busy === v ? "Saving…" : label}
-          </button>
+      <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-rule pt-5">
+        <span className="mr-2 font-serif text-[18px] italic">Your mark:</span>
+        {VERDICTS.map(({ v, label, variant }) => (
+          <Button key={v} variant={variant} onClick={() => grade(v)} busy={busy === v} disabled={busy !== null}>
+            {label}
+          </Button>
         ))}
       </div>
       {error && (
-        <div className="mt-3">
+        <div className="mt-4">
           <ErrorBox message={error} />
         </div>
       )}
@@ -204,39 +198,30 @@ function GradingItem({ item, onDone }: { item: GradingItemOut; onDone: (out: Gra
   );
 }
 
-function GradingTab() {
-  const { data, error, reload, setData } = useLoad<GradingItemOut[]>(getGradingQueue, "grading");
+function Marking({ data, error, reload, setData }: { data: GradingItemOut[] | null; error: string | null; reload: () => void; setData: (d: GradingItemOut[]) => void }) {
   const [done, setDone] = useState<(GradeDoneOut & { verdict: Verdict })[]>([]);
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!data) return <Loading label="Loading the grading queue…" />;
+  if (!data) return <div className="ghost h-64" />;
   return (
     <div className="space-y-4">
       {done.length > 0 && (
-        <Card>
-          <h3 className="font-semibold">Graded just now</h3>
-          <ul className="mt-2 space-y-1 text-sm">
-            {done.map((d) => (
-              <li key={d.grade_id} className="flex flex-wrap items-center gap-2">
-                <span className="capitalize">{d.verdict}</span>
-                <span className="text-muted">
-                  · attempt {d.attempt_id.slice(0, 8)}… {d.grading_status === "final" ? "is final and ready to anchor (Results tab)" : "still has answers waiting"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <Notice tone="seal" title={`Marked ${plural(done.length, "answer")} just now.`}>
+          {done.map((d) => (
+            <span key={d.grade_id} className="block">
+              <span className="capitalize">{d.verdict}</span> · attempt <span className="font-mono">{d.attempt_id.slice(0, 8)}</span> —{" "}
+              {d.grading_status === "final" ? "now final and ready to anchor under Results" : "still has answers waiting"}
+            </span>
+          ))}
+        </Notice>
       )}
       {data.length === 0 ? (
-        <Card>
-          <p className="text-sm text-muted">Nothing to grade. The checker defers a short answer here when its confidence is below 70.</p>
-          <button onClick={reload} className="mt-2 text-sm font-semibold text-accent-strong underline underline-offset-2">
-            Check again
-          </button>
-        </Card>
+        <Empty title="Nothing to mark." action={<Button variant="line" onClick={reload}>Look again</Button>}>
+          The checker sends a short answer here when its confidence is below 70. In practice it is usually sure, so this queue is often empty.
+        </Empty>
       ) : (
-        <ul className="space-y-4">
+        <ol>
           {data.map((item) => (
-            <GradingItem
+            <MarkingSheet
               key={item.grade_id}
               item={item}
               onDone={(out, verdict) => {
@@ -245,14 +230,14 @@ function GradingTab() {
               }}
             />
           ))}
-        </ul>
+        </ol>
       )}
     </div>
   );
 }
 
-// ---- Results: anchor ----
-function ResultsTab() {
+// ---- Results: anchoring ----
+function Results() {
   const { data, error, reload } = useLoad<EducatorResultsOut>(getEducatorResults, "results");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -272,95 +257,134 @@ function ResultsTab() {
   };
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!data) return <Loading label="Loading results…" />;
+  if (!data) return <div className="ghost h-64" />;
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Stat label="Waiting to anchor" value={data.unanchored} hint="final attempts, all learners" />
-        <Stat label="Waiting for grading" value={data.pending_grading} hint="anchored once graded" />
-        <Stat label="Batches on chain" value={data.batches.length} />
+    <div>
+      <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div className="grid grid-cols-3 gap-6">
+          <Figure value={data.unanchored} label="final results waiting" />
+          <Figure value={data.pending_grading} label="waiting for a mark" />
+          <Figure value={data.batches.length} label="batches on chain" />
+        </div>
+        <div>
+          <p className="font-serif text-[28px] leading-[1.1] tracking-[-0.015em]">
+            {data.unanchored > 0 ? `${plural(data.unanchored, "result")} ready to anchor.` : "Everything final is anchored."}
+          </p>
+          <p className="mt-3 text-[14px] text-graphite">Each attempt hash (paper, answers, score, marks, salt) becomes a leaf; one transaction puts the batch root on chain. Only hashes travel.</p>
+          <Button className="mt-6" variant="mark" onClick={anchor} busy={busy} disabled={data.unanchored === 0}>
+            {busy ? "Anchoring on Polygon Amoy…" : "Anchor results"}
+          </Button>
+          {anchored && (
+            <div className="mt-5 space-y-1.5 border-l-2 border-seal pl-4 text-[13px] animate-enter">
+              <p className="font-medium text-seal">Anchored {plural(anchored.count, "result")}.</p>
+              <Hash value={anchored.root} label="Root" long />
+              <div>
+                <Hash value={anchored.batch_id} label="Batch" long />
+              </div>
+              <div className="flex gap-4">
+                <ChainBadge status={anchored.chain_status} />
+                <ExplorerLink url={anchored.explorer_url}>Anchor transaction</ExplorerLink>
+              </div>
+            </div>
+          )}
+          {actionError && (
+            <div className="mt-4">
+              <ErrorBox message={actionError} />
+            </div>
+          )}
+        </div>
       </div>
-      <NavyPanel>
-        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Anchor results</p>
-        <h2 className="mt-2 text-2xl font-semibold">
-          {data.unanchored > 0 ? `${data.unanchored} result${data.unanchored > 1 ? "s" : ""} ready` : "Everything final is anchored"}
-        </h2>
-        <p className="mt-2 text-white/75">
-          Each attempt hash (quiz, answers, score, grades, salt) becomes a Merkle leaf; one transaction puts the batch root on chain. Only hashes go on chain.
-        </p>
-        <Button className="mt-5" onClick={anchor} disabled={busy || data.unanchored === 0}>
-          {busy ? "Anchoring on Polygon Amoy…" : "Anchor now"}
-        </Button>
-        {anchored && (
-          <div className="mt-5 space-y-1.5 rounded-lg bg-white/10 p-4 text-sm">
-            <p className="font-semibold">
-              ✓ Anchored {anchored.count} result{anchored.count > 1 ? "s" : ""}
-            </p>
-            <div>
-              <Hash value={anchored.root} label="Root" dark />
-            </div>
-            <div>
-              <Hash value={anchored.batch_id} label="Batch id" dark />
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <ChainBadge status={anchored.chain_status} />
-              {anchored.explorer_url && (
-                <a href={anchored.explorer_url} target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2">
-                  Anchor transaction ↗
-                </a>
-              )}
-            </div>
-          </div>
-        )}
-      </NavyPanel>
-      {actionError && <ErrorBox message={actionError} />}
+
       {data.batches.length > 0 && (
-        <Card>
-          <h3 className="font-semibold">Anchored batches</h3>
-          <ul className="mt-3 divide-y divide-line">
+        <table className="mt-14 w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b border-rule-strong">
+              <th className="smallcaps py-2 font-medium text-ash">Batch root</th>
+              <th className="smallcaps w-24 py-2 text-right font-medium text-ash">Results</th>
+              <th className="smallcaps hidden w-48 py-2 text-right font-medium text-ash sm:table-cell">Anchored</th>
+              <th className="smallcaps w-20 py-2 text-right font-medium text-ash">Tx</th>
+            </tr>
+          </thead>
+          <tbody>
             {data.batches.map((b) => (
-              <li key={b.batch_id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div className="space-y-1">
-                  <Hash value={b.root} label="Root" />
-                  <p className="text-xs text-muted">
-                    {b.count} result{b.count > 1 ? "s" : ""} · {new Date(b.created_at).toLocaleString()}
-                  </p>
-                </div>
-                <ExplorerLink url={b.explorer_url}>Tx ↗</ExplorerLink>
-              </li>
+              <tr key={b.batch_id} className="border-b border-rule">
+                <td className="py-3 align-baseline">
+                  <Hash value={b.root} long />
+                </td>
+                <td className="num py-3 text-right align-baseline font-mono text-[13px]">{b.count}</td>
+                <td className="hidden py-3 text-right align-baseline text-[13px] text-graphite sm:table-cell">{dateTime(b.created_at)}</td>
+                <td className="py-3 text-right align-baseline">
+                  {b.explorer_url ? <ExplorerLink url={b.explorer_url}>view</ExplorerLink> : <span className="text-ash">—</span>}
+                </td>
+              </tr>
             ))}
-          </ul>
-          <p className="mt-3 text-xs text-muted">A learner checks one result on Verify → Result with the attempt ID (the “Verify my result” button on their results).</p>
-        </Card>
+          </tbody>
+        </table>
       )}
+      <p className="mt-4 text-[12.5px] text-ash">A learner checks one result under Verify → Result with its attempt ID (“Verify my result” on their report).</p>
     </div>
   );
 }
 
-// ---- Badges: revoke ----
-function BadgesTab() {
+// ---- Certificates: revoke ----
+function Certificates() {
   const { data, error, reload, setData } = useLoad<EducatorBadgeOut[]>(listAllBadges, "badges");
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!data) return <Loading label="Loading badges…" />;
-  if (data.length === 0) return <Card><p className="text-sm text-muted">No badges minted yet.</p></Card>;
+  if (!data) return <div className="ghost h-64" />;
+  if (data.length === 0) return <Empty title="No certificates issued yet.">Learners claim one when they master a concept.</Empty>;
   return (
-    <ul className="grid gap-4 md:grid-cols-2">
-      {data.map((b) => (
-        <BadgeCard key={b.id} badge={b} subtitle={`Learner: ${b.learner_name}`}>
-          {!b.revoked && (
-            <div className="mt-4">
-              <RevokeForm
-                what="badge"
-                onRevoke={async (reason) => {
-                  const out = await revokeBadge(b.id, reason);
-                  setData(data.map((x) => (x.id === b.id ? { ...x, ...out } : x)));
-                }}
-              />
-            </div>
-          )}
-        </BadgeCard>
-      ))}
-    </ul>
+    <table className="w-full border-collapse text-left">
+      <thead>
+        <tr className="border-b border-rule-strong">
+          <th className="smallcaps w-16 py-2 font-medium text-ash">No.</th>
+          <th className="smallcaps py-2 font-medium text-ash">Concept</th>
+          <th className="smallcaps hidden py-2 font-medium text-ash md:table-cell">Learner</th>
+          <th className="smallcaps hidden py-2 font-medium text-ash lg:table-cell">Holder</th>
+          <th className="smallcaps w-56 py-2 text-right font-medium text-ash">Standing</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.map((b) => (
+          <tr key={b.id} className="border-b border-rule align-top">
+            <td className="num py-4 font-mono text-[13px] text-ash">{b.token_id ?? "—"}</td>
+            <td className="py-4 pr-4">
+              <p className={cx("font-serif text-[20px] leading-tight", b.revoked && "text-ash line-through decoration-mark")}>{b.concept}</p>
+              <p className="mt-1 text-[12.5px] text-ash">
+                issued {shortDate(b.created_at)}
+                {b.token_id !== null && (
+                  <>
+                    {" · "}
+                    <Link href={`/verify?badge=${b.token_id}`} className="ink-link text-ink">
+                      verify
+                    </Link>
+                  </>
+                )}
+              </p>
+            </td>
+            <td className="hidden py-4 pr-4 font-serif text-[17px] md:table-cell">{b.learner_name}</td>
+            <td className="hidden py-4 pr-4 lg:table-cell">
+              <Hash value={b.holder_address} />
+            </td>
+            <td className="py-4 text-right">
+              {b.revoked ? (
+                <Status tone="mark">revoked</Status>
+              ) : (
+                <div className="flex flex-col items-end gap-2">
+                  <Status tone="seal">valid</Status>
+                  <RevokeForm
+                    what="certificate"
+                    onRevoke={async (reason) => {
+                      const out = await revokeBadge(b.id, reason);
+                      setData(data.map((x) => (x.id === b.id ? { ...x, ...out } : x)));
+                    }}
+                  />
+                </div>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -368,48 +392,54 @@ function Educator() {
   const params = useSearchParams();
   const router = useRouter();
   const { data: me, error } = useMe();
+  const queue = useLoad<GradingItemOut[]>(getGradingQueue, "grading");
   const raw = params.get("tab");
-  const tab: Tab = TABS.some((t) => t.id === raw) ? (raw as Tab) : "documents";
+  const tab: Tab = TAB_IDS.includes(raw as Tab) ? (raw as Tab) : "documents";
 
   if (error) return <ErrorBox message={error} />;
-  if (!me) return <Loading />;
+  if (!me) return <PageGhost />;
   if (me.role !== "educator")
     return (
-      <Card className="mx-auto max-w-xl">
-        <h1 className="text-2xl font-semibold">Educators only</h1>
-        <p className="mt-2 text-sm text-muted">
-          This page is for the course educators (co-signing, grading, anchoring, revocation). An educator account is set with{" "}
-          <code className="rounded bg-paper px-1 font-mono text-xs">api/scripts/make_educator.py &lt;email&gt;</code>.
+      <div className="max-w-2xl">
+        <Label>Educator</Label>
+        <h1 className="mt-5 font-serif text-[64px] leading-[0.92] tracking-[-0.035em]">For educators only.</h1>
+        <p className="mt-5 font-serif text-[20px] text-graphite">
+          This register is for course educators: co-signing, marking, anchoring and revocation. An account is made an educator with{" "}
+          <code className="font-mono text-[14px] text-ink">api/scripts/make_educator.py &lt;email&gt;</code>.
         </p>
-        <Link href="/" className="mt-4 inline-block text-sm font-semibold text-accent-strong underline underline-offset-2">
-          ← Back to my documents
-        </Link>
-      </Card>
+        <div className="mt-8">
+          <ButtonLink href="/" variant="line">
+            Back to the index
+          </ButtonLink>
+        </div>
+      </div>
     );
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold">Educator</h1>
-        <p className="mt-1 text-muted">Every action here is signed by the educator wallet (EIP-712); the issuer sends the transaction and pays the gas.</p>
+    <div>
+      <PageHead
+        title="The register"
+        size="md"
+        dek="Volumes to vouch for, answers to mark, results to anchor and certificates to stand behind. Every action is signed with your educator key (EIP-712); the SmartQuiz issuer sends the transaction and pays the gas."
+      />
+      <DoubleRule className="mb-2" />
+      <Tabs
+        label="Register sections"
+        active={tab}
+        onChange={(t) => router.replace(`/educator?tab=${t}`)}
+        tabs={[
+          { id: "documents", label: "Volumes" },
+          { id: "grading", label: "Marking", count: queue.data?.length },
+          { id: "results", label: "Results" },
+          { id: "badges", label: "Certificates" },
+        ]}
+      />
+      <div key={tab} className="mt-10 animate-enter">
+        {tab === "documents" && <Volumes />}
+        {tab === "grading" && <Marking data={queue.data} error={queue.error} reload={queue.reload} setData={queue.setData} />}
+        {tab === "results" && <Results />}
+        {tab === "badges" && <Certificates />}
       </div>
-      <div className="inline-flex flex-wrap rounded-lg border border-line bg-card p-1" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => router.replace(`/educator?tab=${t.id}`)}
-            className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === t.id ? "bg-navy text-white" : "text-muted hover:text-ink"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      {tab === "documents" && <DocumentsTab />}
-      {tab === "grading" && <GradingTab />}
-      {tab === "results" && <ResultsTab />}
-      {tab === "badges" && <BadgesTab />}
     </div>
   );
 }

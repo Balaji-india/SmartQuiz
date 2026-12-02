@@ -28,6 +28,14 @@ def offline_by_default(monkeypatch):
     service.reset_chain()
 
 
+@pytest.fixture(autouse=True)
+def uploads_in_tmp(monkeypatch, tmp_path):
+    """Uploaded originals go to a per-test folder, never to api/.uploads."""
+    from app.routers import documents
+
+    monkeypatch.setattr(documents, "UPLOAD_DIR", tmp_path / "uploads")
+
+
 @pytest.fixture(scope="session")
 def test_db_url() -> str:
     dev_url = make_url(get_settings().database_url)

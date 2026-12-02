@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { Page } from "@/components/shell";
-import { Loading } from "@/components/ui";
+import { ShellFallback } from "@/components/shell";
 import { QuizView } from "./view";
 
 export default function QuizPage() {
   return (
-    <Suspense fallback={<Page><Loading /></Page>}>
+    <Suspense fallback={<ShellFallback />}>
       <QuizView />
     </Suspense>
   );

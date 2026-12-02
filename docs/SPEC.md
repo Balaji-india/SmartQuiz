@@ -495,3 +495,19 @@ GET /educator/badges  -> [BadgeOut + {"learner_name"}]   (every minted badge, al
 ### 9.11 Environment (new)
 `CREDENTIALS_ADDRESS` (filled by the Amoy deploy), `EDUCATOR_PRIVATE_KEY` (testnet-only educator wallet, signs only),
 `CUSTODY_SECRET` (long random string; changing it changes every custodial address).
+
+### 9.12 Redesign additions (2026-12-01, read-only, owner only)
+```
+GET /attempts?limit=50        -> [AttemptSummaryOut]   (newest first; limit 1–200)
+GET /documents/{id}/source    -> the original upload (application/pdf or text/plain), 404 if not stored
+```
+```json
+AttemptSummaryOut = {"attempt_id":"uuid","quiz_id":"uuid","document_id":"uuid","filename":"sample.pdf",
+  "mode":"practice|review","score":7,"total":10,"time_taken_sec":134,"grading_status":"final|pending_review",
+  "anchored":false,"created_at":"iso"}
+```
+- Uploads are kept in `api/.uploads/<file_sha256><.pdf|.txt>` (git-ignored, never sent to an LLM or the chain). Files
+  uploaded before this change have no copy: `/source` answers 404 until the same file is uploaded again (the upload
+  returns the existing document and stores the copy; nothing is re-ingested).
+- The web uses `/attempts` for the dashboard (recent activity, consistency by day) and `/source` to open the PDF at a
+  fact's page (`#page=N`).

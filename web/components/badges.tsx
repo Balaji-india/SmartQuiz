@@ -3,69 +3,66 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Button, ChainBadge, ErrorBox, ExplorerLink, Hash } from "@/components/ui";
+import { cx, shortDate } from "@/lib/format";
 import type { BadgeOut } from "@/lib/types";
 
-/** One soulbound concept badge: token, holder, hashes, chain state, explorer and Verify links. */
+/**
+ * A concept badge typeset as a certificate: a double-ruled frame, the concept in Newsreader, what it
+ * certifies, and the chain record at its foot. A revoked one keeps its place and takes a vermilion stamp.
+ */
 export function BadgeCard({ badge, subtitle, children }: { badge: BadgeOut; subtitle?: ReactNode; children?: ReactNode }) {
   return (
-    <li className={`rounded-xl border p-5 ${badge.revoked ? "border-bad/40 bg-bad-soft/40" : "border-line bg-card"}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent-strong">
-            Concept badge{badge.token_id !== null && ` · token #${badge.token_id}`}
-          </p>
-          <h3 className="mt-1 text-lg font-semibold">{badge.concept}</h3>
-          {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+    <li className="relative flex flex-col border-[3px] border-double border-rule-strong bg-sheet p-6 sm:p-8">
+      {badge.revoked && (
+        <span
+          className="pointer-events-none absolute right-6 top-6 rotate-[-9deg] border-2 border-mark px-3 py-1 font-mono text-[13px] font-medium tracking-[0.2em] text-mark [animation:stamp_380ms_var(--ease-out)_both]"
+          aria-label="Revoked"
+        >
+          REVOKED
+        </span>
+      )}
+      <p className="smallcaps text-ash">
+        Certificate of mastery{badge.token_id !== null && <span className="num"> · No. {badge.token_id}</span>}
+      </p>
+      <h3 className={cx("mt-5 font-serif text-[38px] leading-[1.02] tracking-[-0.02em] [font-variation-settings:'opsz'_72]", badge.revoked && "text-ash line-through decoration-mark decoration-[1.5px]")}>
+        {badge.concept}
+      </h3>
+      {subtitle && <p className="mt-2 font-serif text-[17px] italic text-graphite">{subtitle}</p>}
+      <div className="mt-8 space-y-1.5 border-t border-rule pt-4 text-[13px]">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-ash">Held by {badge.custodial ? "a custodial address" : "your wallet"}</span>
+          <Hash value={badge.holder_address} />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {badge.revoked && <span className="rounded-full bg-bad px-3 py-1 text-xs font-semibold text-white">Revoked</span>}
-          <ChainBadge status={badge.chain_status} />
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-ash">Evidence</span>
+          <Hash value={badge.evidence_hash} />
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-ash">Issued</span>
+          <span className="num">{shortDate(badge.created_at)} · soulbound</span>
         </div>
       </div>
-      <div className="mt-4 space-y-1.5 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <Hash value={badge.holder_address} label="Holder" />
-          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge.custodial ? "bg-paper text-muted" : "bg-ok-soft text-ok"}`}>
-            {badge.custodial ? "custodial address" : "your wallet"}
-          </span>
-        </div>
-        <div>
-          <Hash value={badge.concept_hash} label="Concept hash" />
-        </div>
-        <div>
-          <Hash value={badge.evidence_hash} label="Evidence hash" />
-        </div>
-        <p className="text-xs text-muted">Minted {new Date(badge.created_at).toLocaleString()} · soulbound (cannot be transferred)</p>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-4">
+      <div className="mt-5 flex flex-wrap items-baseline gap-x-5 gap-y-2">
+        <ChainBadge status={badge.chain_status} />
         {badge.token_id !== null && (
-          <Link
-            href={`/verify?badge=${badge.token_id}`}
-            className="text-sm font-semibold text-accent-strong underline underline-offset-2 hover:text-ink"
-          >
-            Verify badge →
+          <Link href={`/verify?badge=${badge.token_id}`} className="ink-link text-[13px] font-medium">
+            Verify →
           </Link>
         )}
-        <ExplorerLink url={badge.explorer_url}>Mint transaction ↗</ExplorerLink>
+        <ExplorerLink url={badge.explorer_url}>Mint transaction</ExplorerLink>
       </div>
-      {children}
+      {children && <div className="mt-5 border-t border-rule pt-4">{children}</div>}
+      <style>{`@keyframes stamp{from{opacity:0;transform:rotate(-9deg) scale(1.25)}}`}</style>
     </li>
   );
 }
 
-/** Reason field + confirm for an educator revocation. The reason stays off chain; only its hash is signed. */
+/** Reason and confirmation for an educator's revocation. The reason stays off chain; only its hash is signed. */
 export function RevokeForm({ what, onRevoke }: { what: string; onRevoke: (reason: string) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!open)
-    return (
-      <Button variant="ghost" className="min-h-9 px-3 py-1 text-xs text-bad" onClick={() => setOpen(true)}>
-        Revoke {what}…
-      </Button>
-    );
 
   const submit = async () => {
     setBusy(true);
@@ -79,30 +76,39 @@ export function RevokeForm({ what, onRevoke }: { what: string; onRevoke: (reason
   };
 
   return (
-    <div className="mt-3 space-y-2 rounded-lg border border-bad/30 bg-bad-soft/50 p-3">
-      <label className="block text-sm font-medium">
-        Reason for revoking this {what} (kept off chain; only its hash is signed)
-        <input
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          maxLength={500}
-          placeholder="e.g. wrong chapter uploaded"
-          className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent"
-        />
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={submit}
-          disabled={busy || reason.trim().length === 0}
-          className="inline-flex min-h-9 items-center rounded-lg bg-bad px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
-        >
-          {busy ? "Signing and sending…" : `Revoke ${what} on chain`}
+    <div>
+      {!open && (
+        <button onClick={() => setOpen(true)} className="press text-[13px] font-medium text-mark underline decoration-mark/40 underline-offset-4 hover:decoration-mark">
+          Revoke {what}…
         </button>
-        <button onClick={() => setOpen(false)} disabled={busy} className="text-xs font-semibold text-muted underline underline-offset-2">
-          Cancel
-        </button>
+      )}
+      <div className="disclose" data-open={open}>
+        <div>
+          <div className="space-y-3 border-l-2 border-mark py-1 pl-4">
+            <label className="block text-[13.5px] text-ink">
+              Reason for revoking this {what}
+              <span className="block text-[12.5px] text-ash">Kept off chain; only its hash is signed with your educator key.</span>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={500}
+                placeholder="e.g. wrong chapter uploaded…"
+                autoComplete="off"
+                className="mt-2 h-10 w-full border-b border-rule-strong bg-transparent text-[15px] outline-none transition-colors placeholder:text-ash focus:border-mark"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <Button variant="danger" size="sm" onClick={submit} busy={busy} disabled={reason.trim().length === 0}>
+                {busy ? "Signing and sending…" : `Revoke ${what} on chain`}
+              </Button>
+              <Button variant="quiet" size="sm" onClick={() => setOpen(false)} disabled={busy}>
+                Cancel
+              </Button>
+            </div>
+            {error && <ErrorBox message={error} />}
+          </div>
+        </div>
       </div>
-      {error && <ErrorBox message={error} />}
     </div>
   );
 }

@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { Page } from "@/components/shell";
-import { Loading } from "@/components/ui";
+import { ShellFallback } from "@/components/shell";
 import { MasteryView } from "./view";
 
 export default function MasteryPage() {
   return (
-    <Suspense fallback={<Page><Loading /></Page>}>
+    <Suspense fallback={<ShellFallback />}>
       <MasteryView />
     </Suspense>
   );

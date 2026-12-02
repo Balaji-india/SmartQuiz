@@ -1,146 +1,152 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
+import type { ReactNode } from "react";
 import { useLoad } from "@/lib/use-load";
 import { AuthedPage } from "@/components/shell";
-import { Card, ErrorBox, Loading, Stat } from "@/components/ui";
+import { DoubleRule, Empty, ErrorBox, Figure, Notice, PageGhost, PageHead } from "@/components/ui";
 import { getMetrics } from "@/lib/api";
+import { cx, pct } from "@/lib/format";
 import type { MetricsOut } from "@/lib/types";
 
 const GATE_LABEL: Record<string, string> = {
-  gate1: "Gate 1 · grounding",
-  gate2: "Gate 2 · distractor falsity",
-  gate3: "Gate 3 · solvability",
-  generator_error: "Malformed output",
+  gate1: "Gate 1 — grounded in the cited facts",
+  gate2: "Gate 2 — every wrong option is false",
+  gate3: "Gate 3 — answerable as written",
+  generator_error: "Malformed by the writer",
 };
-
 const BLOOM = ["remember", "understand", "apply", "analyze"] as const;
 
-function Bar({ label, value, max, tone }: { label: string; value: number; max: number; tone: "ok" | "bad" }) {
-  const pct = max ? Math.max(2, Math.round((100 * value) / max)) : 0;
+/** A numbered table with its caption above, as in a paper's appendix. */
+function Table({ n, caption, children }: { n: number; caption: ReactNode; children: ReactNode }) {
   return (
-    <div>
-      <div className="flex justify-between text-sm">
-        <span>{label}</span>
-        <span className="font-semibold tabular-nums">{value}</span>
-      </div>
-      <div className="mt-1 h-2.5 rounded-full bg-paper">
-        <div className={`h-full rounded-full ${tone === "ok" ? "bg-ok" : "bg-accent"}`} style={{ width: value ? `${pct}%` : "0%" }} />
-      </div>
+    <figure className="min-w-0">
+      <figcaption className="border-b border-rule-strong pb-2 text-[13.5px] text-graphite">
+        <span className="font-serif text-[16px] italic text-ink">Table {n}.</span> {caption}
+      </figcaption>
+      {children}
+    </figure>
+  );
+}
+
+function CountRow({ label, value, max, tone = "ink" }: { label: string; value: number; max: number; tone?: "ink" | "mark" | "seal" }) {
+  const fill = { ink: "bg-ink", mark: "bg-mark", seal: "bg-seal" }[tone];
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_6rem_3rem] items-baseline gap-x-4 border-b border-rule py-3">
+      <span className="text-[14.5px] text-ink">{label}</span>
+      <span className="h-[3px] bg-rule">
+        <span className={cx("block h-full origin-left transition-transform duration-700 ease-[var(--ease-out)]", fill)} style={{ transform: `scaleX(${max ? value / max : 0})` }} />
+      </span>
+      <span className="num text-right font-mono text-[13px] text-ink">{value}</span>
     </div>
   );
 }
 
 function Metrics() {
   const { id } = useParams<{ id: string }>();
-  const { data: m, error, reload } = useLoad<MetricsOut>(() => getMetrics(id), id);
+  const { data: m, error, reload } = useLoad<MetricsOut>(() => getMetrics(id), id, "metrics");
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  if (!m) return <Loading label="Loading metrics…" />;
+  if (!m) return <PageGhost label="Compiling the appendix…" />;
 
   const rejected = Object.values(m.rejected_by_gate).reduce((a, b) => a + b, 0);
   const max = Math.max(m.accepted, ...Object.values(m.rejected_by_gate), 1);
   const bloomMax = Math.max(1, ...BLOOM.map((b) => m.bloom_levels?.[b] ?? 0));
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-semibold">Verification metrics</h1>
-          <p className="mt-1 text-muted">Every candidate question and why it was kept or rejected.</p>
-        </div>
-        <Link href={`/documents/${id}`} className="text-sm font-semibold text-accent-strong underline underline-offset-2">
-          ← Back to textbook
-        </Link>
-      </div>
+    <div>
+      <PageHead
+        title="Methods."
+        dek={
+          m.candidates ? (
+            <>
+              {m.candidates} candidate questions were written and <span className="text-ink">{m.accepted}</span> kept ({pct(m.accepted, m.candidates)}%). Every rejection below was made by a model of a
+              different family from the one that wrote the question.
+            </>
+          ) : (
+            "Every candidate question, and why it was kept or struck."
+          )
+        }
+      />
 
       {m.same_family_checker_used && (
-        <div className="rounded-lg border border-warn/40 bg-warn-soft p-4 text-warn" role="alert">
-          <p className="font-semibold">Emergency fallback: same-family checker used for {m.same_family_gate_calls} gate calls</p>
-          <p className="mt-1 text-sm">The checker model was from the same family as the generator, so those checks are less independent.</p>
+        <div className="mb-8">
+          <Notice tone="amber" title={`Emergency fallback: a same-family checker made ${m.same_family_gate_calls} gate calls.`}>
+            Those checks came from the generator’s own model family, so they are less independent.
+          </Notice>
         </div>
       )}
 
       {m.candidates === 0 ? (
-        <Card>
-          <p className="text-muted">No quiz has been generated for this document yet.</p>
-        </Card>
+        <Empty title="Nothing to report yet.">Sit an examination from this volume and its checks are tabulated here.</Empty>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Candidates" value={m.candidates} hint="questions written" />
-            <Stat label="Accepted" value={m.accepted} hint={`${rejected} rejected by gates`} />
-            <Stat
-              label="Avg dependence"
-              value={m.avg_dependence === null ? "—" : m.avg_dependence.toFixed(2)}
-              hint="1 = needs your notes, 0 = general knowledge"
-            />
-            <Stat label="Repeat rate" value={`${Math.round(m.repeat_rate_between_quizzes * 100)}%`} hint="target facts reused across quizzes" />
+          <DoubleRule />
+          <div className="grid grid-cols-2 gap-x-8 gap-y-10 py-10 md:grid-cols-4">
+            <Figure value={m.candidates} label="questions written" />
+            <Figure value={m.accepted} label={`kept · ${rejected} struck by the gates`} />
+            <Figure value={m.avg_dependence === null ? "—" : m.avg_dependence.toFixed(2)} label="dependence on your notes (1 = needs them)" />
+            <Figure value={Math.round(m.repeat_rate_between_quizzes * 100)} unit="%" label="target facts repeated across practice papers" />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <h2 className="text-lg font-semibold">Accepted vs rejected</h2>
-              <div className="mt-4 space-y-4">
-                <Bar label="Accepted" value={m.accepted} max={max} tone="ok" />
-                {Object.entries(m.rejected_by_gate).map(([gate, n]) => (
-                  <Bar key={gate} label={`Rejected · ${GATE_LABEL[gate] ?? gate}`} value={n} max={max} tone="bad" />
-                ))}
+          <div className="grid gap-x-16 gap-y-14 border-t border-rule pt-10 lg:grid-cols-2">
+            <Table n={1} caption="Candidates by outcome.">
+              <CountRow label="Kept" value={m.accepted} max={max} tone="seal" />
+              {Object.entries(m.rejected_by_gate).map(([gate, n]) => (
+                <CountRow key={gate} label={`Struck · ${GATE_LABEL[gate] ?? gate}`} value={n} max={max} tone="mark" />
+              ))}
+              <div className="num grid grid-cols-3 gap-4 pt-4 text-[13px]">
+                <p>
+                  <span className="block font-serif text-[26px] text-ink">{m.duplicates_blocked.fingerprint}</span>
+                  <span className="text-graphite">duplicate facts blocked</span>
+                </p>
+                <p>
+                  <span className="block font-serif text-[26px] text-ink">{m.duplicates_blocked.cosine}</span>
+                  <span className="text-graphite">near-duplicate stems</span>
+                </p>
+                <p>
+                  <span className="block font-serif text-[26px] text-ink">{m.flagged_general}</span>
+                  <span className="text-graphite">flagged general knowledge</span>
+                </p>
               </div>
-              <dl className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-4 text-sm">
-                <div>
-                  <dt className="text-muted">Duplicate facts</dt>
-                  <dd className="font-display text-xl font-semibold">{m.duplicates_blocked.fingerprint}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted">Near-duplicate stems</dt>
-                  <dd className="font-display text-xl font-semibold">{m.duplicates_blocked.cosine}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted">Flagged general</dt>
-                  <dd className="font-display text-xl font-semibold">{m.flagged_general}</dd>
-                </div>
-              </dl>
-            </Card>
-            <Card>
-              <h2 className="text-lg font-semibold">Bloom levels (accepted)</h2>
-              <div className="mt-4 space-y-4">
-                {BLOOM.map((b) => (
-                  <Bar key={b} label={b[0].toUpperCase() + b.slice(1)} value={m.bloom_levels?.[b] ?? 0} max={bloomMax} tone="ok" />
-                ))}
+            </Table>
+
+            <Table n={2} caption="Kept questions by Bloom level.">
+              {BLOOM.map((b) => (
+                <CountRow key={b} label={b[0].toUpperCase() + b.slice(1)} value={m.bloom_levels?.[b] ?? 0} max={bloomMax} />
+              ))}
+              <div className="num grid grid-cols-3 gap-4 pt-4 text-[13px]">
+                <p title="The checker judged a different Bloom level than the one asked">
+                  <span className="block font-serif text-[26px] text-ink">{m.bloom_mismatches}</span>
+                  <span className="text-graphite">level mismatches</span>
+                </p>
+                <p>
+                  <span className="block font-serif text-[26px] text-ink">{m.short_questions}</span>
+                  <span className="text-graphite">short answers</span>
+                </p>
+                <p>
+                  <span className="block font-serif text-[26px] text-ink">{m.deferred_grades}</span>
+                  <span className="text-graphite">grades deferred to an educator</span>
+                </p>
               </div>
-              <dl className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-4 text-sm">
-                <div>
-                  <dt className="text-muted" title="The checker judged a different Bloom level than the one asked">Bloom mismatches</dt>
-                  <dd className="font-display text-xl font-semibold">{m.bloom_mismatches}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted">Short answers</dt>
-                  <dd className="font-display text-xl font-semibold">{m.short_questions}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted">Grades deferred</dt>
-                  <dd className="font-display text-xl font-semibold">{m.deferred_grades}</dd>
-                </div>
-              </dl>
-            </Card>
-            <Card className="lg:col-span-2">
-              <h2 className="text-lg font-semibold">Top rejection reasons</h2>
+            </Table>
+          </div>
+
+          <div className="mt-16">
+            <Table n={3} caption="Most frequent reasons for striking a question.">
               {m.top_reasons.length === 0 ? (
-                <p className="mt-3 text-sm text-muted">No question has been rejected yet.</p>
+                <p className="py-6 font-serif text-[19px] italic text-graphite">No question has been struck yet.</p>
               ) : (
-                <ul className="mt-3 space-y-3">
+                <ol>
                   {m.top_reasons.map((r, i) => (
-                    <li key={i} className="rounded-lg bg-paper p-3 text-sm">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-accent-strong">
-                        {GATE_LABEL[r.gate] ?? r.gate} · ×{r.count}
-                      </p>
-                      <p className="mt-1">{r.reason}</p>
+                    <li key={i} className="grid gap-x-8 gap-y-1 border-b border-rule py-4 md:grid-cols-[17rem_minmax(0,1fr)_3rem]">
+                      <span className="text-[13px] text-graphite">{GATE_LABEL[r.gate] ?? r.gate}</span>
+                      <span className="font-serif text-[18px] leading-snug text-ink">{r.reason}</span>
+                      <span className="num text-right font-mono text-[13px] text-ink">×{r.count}</span>
                     </li>
                   ))}
-                </ul>
+                </ol>
               )}
-            </Card>
+            </Table>
           </div>
         </>
       )}

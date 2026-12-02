@@ -6,9 +6,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 api/.cache/
+api/.uploads/
 node_modules/
 .next/
 contracts/artifacts/
 contracts/cache/
 contracts/typechain-types/
 .DS_Store
+.taste-skill/

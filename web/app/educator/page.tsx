@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { Page } from "@/components/shell";
-import { Loading } from "@/components/ui";
+import { ShellFallback } from "@/components/shell";
 import { EducatorView } from "./view";
 
 export default function EducatorPage() {
   return (
-    <Suspense fallback={<Page><Loading /></Page>}>
+    <Suspense fallback={<ShellFallback />}>
       <EducatorView />
     </Suspense>
   );

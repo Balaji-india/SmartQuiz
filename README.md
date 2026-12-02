@@ -161,25 +161,26 @@ every unused fact is used (SPEC 4). `samples/mastery_excerpt.txt` is the chapter
 the seed answers three short quizzes on it correctly, so step 12 can claim a real badge on stage.
 
 Use one normal window for the learner and one private window for the educator (they would share a login otherwise).
-1. **Learner:** Documents → `sample.pdf` → textbook tree, fact count, Merkle root, Amoy link.
-2. Open quiz 1 (URL from the seed) → committed hash + Amoy link → **Begin**. Metrics show gate rejections and reasons.
-3. Answer (miss a few, write one vague short answer) → **Submit** → score, Source chips, weak concepts →
-   **New quiz** → metrics: repeat rate 0.
-4. **Ask a doubt:** "What are the four steps of access control?" (cited) → "What is the capital of France?" (not covered + 2 sections).
-5. On a result, **Verify** → fact, Merkle proof, `verifyFact` true → edit one word → **Re-check** → false.
-6. **Verify this quiz** → recomputed hash = hash committed before the attempt.
+1. **Learner:** Index (front page) → Library → `sample.pdf` → textbook: imprint (fact root, Amoy link), contents, numbered
+   facts; click a fact → its sidenote → **p. N** opens that page of the original PDF.
+2. Open quiz 1 (URL from the seed) → the seal: fingerprint + commit transaction → **Begin — the clock starts now**. Metrics show gate rejections and reasons.
+3. Answer (keys A–D, ← →; miss a few, write one vague short answer) → **Hand in the paper** → report: score, results
+   table, footnoted evidence, margin notes → **A new paper, no repeats** → Metrics (Volume line): repeat rate 0.
+4. **Ask** (Volume line, page title "Inquiry"): "What are the four steps of access control?" (cited) → "What is the capital of France?" (not covered + 2 sections).
+5. On a result, **Verify this question on chain** → verdict, proof steps, `verifyFact` true → edit one word → **re-check on chain** → false.
+6. **Verify this paper** → recomputed fingerprint = the one committed before the attempt (PASS).
 7. Results: each wrong choice shows its misconception and cited fact. Metrics page: Gate 2 rejections, Bloom levels.
-8. Document → **Mastery** → gap report (two attempts: warm-up + quiz 1) → **Generate notes for my 3 weakest concepts** (every sentence cited).
-9. Document → **Review** → due now (wrong answers are due one minute after submit) → **Start review quiz**
+8. Volume line → **Mastery** (the atlas) → gap report (two attempts: warm-up + quiz 1) → **Notes for my 3 weakest concepts** (every sentence cited).
+9. Volume line → **Review** → due now (wrong answers are due one minute after submit) → **Begin the review**
    (only facts answered wrong; one short answer graded with "Graded against" chips).
-10. **Educator:** Educator → Grading queue → grade the deferred answer (learner: **Check grading again**). In both R11
+10. **Educator:** Educator (the register) → Marking → grade the deferred answer (learner: **Check grading again**). In both R11
     rehearsals the real checker was confident on every short answer, so the queue was empty: say so on stage (deferral
     is covered by `tests/test_e2e.py`) →
-    Documents → **Co-sign fact root** on `mastery_excerpt.txt` (the chapter is already co-signed by the seed) →
-    learner: a question's **Verify** shows "Co-signed by 0x… ✓ educator".
-11. **Educator:** Results → **Anchor now** → learner: quiz results → **Verify my result** → attempt hash, Merkle proof, on-chain root, ✓ Match.
-12. **Learner:** Profile → paste a MetaMask address → **Save** (or leave empty: custodial) → `mastery_excerpt.txt` → Mastery →
-    **Claim badge** on a mastered concept → **Verify it** (✓ Valid) → **Educator:** Badges → **Revoke badge…** (reason) →
+    Volumes tab → **Co-sign the fact root** on `mastery_excerpt.txt` (the chapter is already co-signed by the seed) →
+    learner: a question's Verify record shows "educator co-signature … PASS".
+11. **Educator:** Results → **Anchor results** → learner: quiz results → **Verify my result** → attempt hash, Merkle proof, on-chain root, ✓ Match.
+12. **Learner:** account initial (top right) → Credentials & wallet → paste a MetaMask address → **Save** (or leave empty: custodial) → `mastery_excerpt.txt` → Mastery →
+    **Claim the certificate** on a mastered concept (or under "Ready to claim" on Credentials) → Verify (✓ Valid) → **Educator:** Certificates → **Revoke certificate…** (reason) →
     learner: reload Verify → "✗ Revoked by an educator".
 
 If Amoy is unreachable, use a local chain instead (SPEC section 6) with `CHAIN_OPTIONAL=true`, and say so on stage.
