@@ -724,3 +724,23 @@ Every slash command appends an entry here. `/status` adds a summary block under 
   - The examination pages show the volume only in the path, not the volume line (the quiz URL carries no document id).
   - Test educator account `ui-redesign@example.com` exists in the dev DB `smartquiz` only.
   - No commits made: Deepesh commits and pushes.
+
+## 2026-12-10 — report screenshots (Fig 5.1–5.4)
+- Pulled `docs/SmartQuiz Mini Project Report.pdf` (39 pages, added by Aravindh). Its only gaps are the four
+  "[Insert screenshot …]" placeholders on PDF pages 30–31 (printed pages 20–21).
+- Captured the screens headless (Playwright + cached Chromium) from `smartquiz_final` via a temporary API on :8001
+  (stopped afterwards; the dev servers on :3000/:8000 were not touched), and saved them in `docs/report-figures/`:
+  `fig5_1_textbook.png` (imprint with fact root + Amoy link, numbered facts, F3 sidenote with p. 1),
+  `fig5_2_report.png` (5/10 report, results table, Q2 with margin notes and "your answer drew on"),
+  `fig5_3_verify.png` (verifyFact true → one word changed → false/FAIL; paper fingerprint PASS),
+  `fig5_4_mastery_credentials.png` (mastery atlas + certificates, two valid and two revoked).
+- **Inserted into the PDF** (no source document available, so edited with PyMuPDF), second version with larger figures:
+  screens recaptured at narrower browser widths (text larger in the image) and cropped tight. Fig 5.1 in its slot on
+  printed page 20; three new full-page figures: 21 (Fig 5.2), 22 (Fig 5.3), 23 (Fig 5.4, mastery atlas stacked above
+  the certificates). The old Fig 5.4 slot on the next page is gone: that page's text moved up, the end of its paragraph
+  was pulled back from the following page, and that page moved up (its white space now sits before Chapter 6).
+  Footers of every later page renumbered +3 (39 → 42 PDF pages); Contents, List of Figures (5.2 → 21, 5.3 → 22,
+  5.4 → 23) and List of Tables updated. No placeholder text left. Original PDF in git
+  (`git show HEAD:"docs/SmartQuiz Mini Project Report.pdf"`).
+- **Open issue:** if the team still has the report's Word/LibreOffice source, its page numbers now differ from the PDF;
+  insert the same PNGs there before any further edit and re-export.
